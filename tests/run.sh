@@ -226,6 +226,13 @@ utf8_check architecture 'architecture-beta
 # v0.4.0 CLI: themes, transparent, init directive, --check, --markdown
 printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --theme github-dark | grep -q '0d1117' && echo "ok   theme github-dark"
 printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --theme dark | grep -q '1f2430' && echo "ok   theme dark"
+# dark/github-dark contrast: no light tint fills or dark text tokens left
+# in ER / requirement / timeline / gantt output
+for ex in er requirement timeline gantt; do
+  if ./build/rattle-mermaid --theme github-dark "examples/$ex.mmd" | grep -qiE '#f5f7ff|#f1f5f9|#fdf4ff|#ecfdf5|#ecfeff|#eff6ff|#f5f3ff|#fdf2f8|#fffbeb|#fef3c7|#ccfbf1|#dbeafe|#dcfce7|#e0e7ff|#fef9c3|#713f12|#92400e'; then
+    echo "FAIL dark contrast $ex"; fail=1
+  else echo "ok   dark contrast $ex"; fi
+done
 printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --theme forest | grep -q '2e7d32' && echo "ok   theme forest"
 printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --transparent | grep -qv 'fill="#ffffff"' && echo "ok   transparent"
 printf '%%%%{init: {theme: dark, flowchart: {curve: basis}, look: handDrawn}}%%%%\nflowchart LR\n A --> B\n' | ./build/rattle-mermaid | grep -q '1f2430' && echo "ok   init directive theme"

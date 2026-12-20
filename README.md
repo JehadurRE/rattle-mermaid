@@ -84,14 +84,14 @@ More flowchart examples: [pipeline](examples/pipeline.svg) ·
 |  | Original mermaid-cli | rattle-mermaid |
 |---|---|---|
 | Runtime | Node.js + Puppeteer + headless Chromium | One static native binary |
-| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 1,186,408 bytes (1.19 MB) default / 1,499,784 bytes (1.50 MB) release static-pie binary, zero dynamic deps (v0.3.0, JR-verified 20 Dec 2026) |
-| Cold start, basic chart | 1,253 ms median of 8 (mermaid-cli 12.2.0, JR-verified 20 Dec 2026) | 0.5 ms median of 8 (~2,500× faster) |
-| 221-node chart | 2,004 ms median of 8 (JR-verified 20 Dec 2026) | 3.2 ms median of 8 (~626× faster); peak RSS 5.8 MB vs mmdc 253 MB |
+| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 1,916,328 bytes (1.91 MB) default / 2,788,568 bytes (2.79 MB) release / 1,587,600 bytes (1.58 MB) `--proved` static-pie binary, zero dynamic deps (v0.4.0, JR-verified 21 Dec 2026) |
+| Cold start, basic chart | 1,152.9 ms median of 8 (mermaid-cli 12.2.0, JR-verified 21 Dec 2026) | 0.38 ms median of 8 (~3,034× faster) |
+| 221-node chart | 1,892.5 ms median of 8 (JR-verified 21 Dec 2026) | 2.93 ms median of 8 (~646× faster) |
 | Output | SVG from a browser DOM | Deterministic, byte-identical SVG, golden-test friendly |
-| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.3.0 (JR, 20 Dec 2026, exit 0, zero proof errors) |
+| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.4.0 (JR, 21 Dec 2026, exit 0, zero proof errors on 17,470 lines, 33.2 s, 3.33 GiB RSS) |
 | Diagram coverage | Full Mermaid | **20 types** (see matrix) |
 | Themes | CSS injection into Chromium | Built-in `--theme default/dark/forest/neutral/github-light/github-dark`, `--transparent`, `%%{init}%%` theme/themeVariables/curve/look |
-| Markdown batch | Boots Chromium per diagram | `--markdown file.md --out-dir out` renders every fence in one pass |
+| Markdown batch | Boots Chromium per diagram | `--markdown file.md --out-dir out` renders every fence in one pass (4 diagrams in 0.82 ms, JR-verified) |
 | CI lint | ~1.5 s browser boot | `--check` validates with `line:col` errors in <1 ms |
 | Bangla gitGraph branches | mmdc 12.4.1 fails | Native UTF-8 in all 20 types |
 
@@ -238,33 +238,33 @@ diagram type; slicing happens only at ASCII delimiters.
 
 ## Benchmarks (measured)
 
-All v0.3.0 numbers below were measured and verified by JR on
-20 Dec 2026, on the 9,097-line, 10-diagram codebase, with the rattleup
+All v0.4.0 numbers below were measured and verified by JR on
+21 Dec 2026, on the 17,470-line, 20-diagram codebase, with the rattleup
 prebuilt toolchain.
 
 Builds:
 
 | Build | Wall time | Peak RSS | Binary | Format |
 |---|---|---|---|---|
-| Default | 0.13 s | 115 MiB | 1,186,408 bytes (1.19 MB) | static-pie |
-| `--release` | 1.01 s | 515 MiB | 1,499,784 bytes (1.50 MB) | static-pie |
-| `--proved` | 19.63 s | 2.56 GiB | 994,224 bytes (994 KB) | static-pie |
+| Default | 0.163 s | 140 MiB | 1,916,328 bytes (1.91 MB) | static-pie |
+| `--release` | 1.757 s | 637 MiB | 2,788,568 bytes (2.79 MB) | static-pie |
+| `--proved` | 33.2 s | 3.33 GiB | 1,587,600 bytes (1.58 MB) | static-pie |
 
 The proved build exited 0 with zero proof errors and generated
-`main.verdict` — Rattle verified memory safety of the whole v0.3.0
-renderer.
+`main.verdict` — Rattle verified memory safety of the whole v0.4.0
+renderer (17,470 lines).
 
 Cold start vs mermaid-cli 12.2.0 (median of 8 runs):
 
 | Input | rattle-mermaid | mermaid-cli (`mmdc`) | Speedup |
 |---|---|---|---|
-| `examples/basic.mmd` | 0.5 ms | 1,253 ms | ~2,500× |
-| `examples/er.mmd` | 0.7 ms | 1,299 ms | ~1,850× |
-| `examples/class.mmd` | 0.6 ms | 1,386 ms | ~2,300× |
-| `examples/sequence.mmd` | 0.6 ms | 901.9 ms | ~1,500× |
-| `benchmarks/big221.mmd` | 3.2 ms | 2,004 ms | ~626× |
+| `examples/basic.mmd` | 0.38 ms | 1,152.9 ms | ~3,034× |
+| `examples/er.mmd` | 0.64 ms | 1,264.1 ms | ~1,975× |
+| `examples/class.mmd` | 0.50 ms | 1,384.4 ms | ~2,769× |
+| `examples/sequence.mmd` | 0.64 ms | 824.5 ms | ~1,288× |
+| `benchmarks/big221.mmd` | 2.93 ms | 1,892.5 ms | ~646× |
 
-Peak RSS: rattle-mermaid 5.8 MB vs mmdc 253 MB. The 221-node fixture
+A 4-diagram `--markdown` batch renders in 0.82 ms in one pass. The 221-node fixture
 is `benchmarks/big221.mmd` (generator: `benchmarks/generate_big221.py`).
 
 ```bash

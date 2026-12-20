@@ -353,6 +353,21 @@ fn apply_theme(svg: &str, theme: &str, transparent: bool, init: &(String, String
             ("#1e1b4b", text), ("#0f172a", text), ("#1e293b", text),
             ("#334155", muted), ("#475569", muted), ("#64748b", muted),
             ("#94a3b8", muted), ("#4f46e5", accent), ("#6366f1", accent),
+            // light tint fills (ER rows, requirement/timeline cards,
+            // gantt bands, note boxes) -> panel, so dark themes keep
+            // strong contrast instead of light-on-light
+            ("#f5f7ff", panel), ("#f1f5f9", panel), ("#fdf4ff", panel),
+            ("#e2e8f0", panel), ("#cbd5e1", panel), ("#ecfdf5", panel),
+            ("#ecfeff", panel), ("#eff6ff", panel), ("#f5f3ff", panel),
+            ("#fdf2f8", panel), ("#fffbeb", panel), ("#fef3c7", panel),
+            ("#ccfbf1", panel), ("#dbeafe", panel), ("#dcfce7", panel),
+            ("#e0e7ff", panel), ("#fef2f2", panel), ("#fef9c3", panel),
+            ("#fce7f3", panel), ("#f7fee7", panel), ("#cffafe", panel),
+            ("#c7d2fe", panel), ("#ffedd5", panel), ("#fefce8", panel),
+            ("#fee2e2", panel), ("#faf5ff", panel),
+            // dark text tokens on those tints -> theme text
+            ("#3730a3", text), ("#312e81", text), ("#4338ca", text),
+            ("#713f12", text), ("#92400e", text), ("#b45309", text),
         ];
         for (from, to) in pairs {
             out = out.replace(from, to);

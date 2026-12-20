@@ -13,16 +13,16 @@
 </style>
 <defs><marker id="cls-triangle" viewBox="0 0 20 16" refX="19" refY="8" markerWidth="20" markerHeight="16" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M19,8 L1,1 L1,15 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/></marker><marker id="cls-diamond-filled" viewBox="0 0 24 14" refX="23" refY="7" markerWidth="24" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M23,7 L12,1 L1,7 L12,13 Z" fill="#334155" stroke="#334155" stroke-width="1.2"/></marker><marker id="cls-diamond-hollow" viewBox="0 0 24 14" refX="23" refY="7" markerWidth="24" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M23,7 L12,1 L1,7 L12,13 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/></marker><marker id="cls-arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M11,5 L1,1 L1,9 Z" fill="#64748b"/></marker><marker id="cls-circle" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><circle cx="6" cy="6" r="4.5" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/></marker></defs>
 <rect x="0" y="0" width="748.4" height="634" fill="#ffffff"/>
-<path class="cls-edge" d="M 121.6 198 L 97.9 294" marker-start="url(#cls-triangle)"/>
-<path class="cls-edge" d="M 193.5 198 L 262.5 317" marker-start="url(#cls-triangle)"/>
-<path class="cls-edge" d="M 222.6 146.9 L 604.4 319" marker-start="url(#cls-triangle)"/>
-<path class="cls-edge" d="M 313.1 163 L 146.2 297" marker-start="url(#cls-diamond-filled)"/>
-<path class="cls-edge" d="M 356.1 163 L 291.5 317" marker-start="url(#cls-diamond-hollow)"/>
-<path class="cls-edge" d="M 146.2 382.1 L 335.3 494" marker-end="url(#cls-arrow)"/>
-<path class="cls-edge" stroke-dasharray="6 4" d="M 295.4 375 L 361.4 494" marker-end="url(#cls-arrow)"/>
-<path class="cls-edge" stroke-dasharray="6 4" d="M 146.2 318.6 L 533.2 145" marker-end="url(#cls-triangle)"/>
-<path class="cls-edge" d="M 412.4 346 L 146.2 346"/>
-<path class="cls-edge" stroke-dasharray="6 4" d="M 218.2 346 L 146.2 346"/>
+<path class="cls-edge" d="M 222.6 168 L 410.2 302.3" marker-start="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 192.6 198 L 260.6 317" marker-start="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 121.2 198 L 94.8 303" marker-start="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 398.6 163 L 450.6 294" marker-start="url(#cls-diamond-filled)"/>
+<path class="cls-edge" d="M 355.6 163 L 289.5 317" marker-start="url(#cls-diamond-hollow)"/>
+<path class="cls-edge" d="M 441.8 398 L 387.3 494" marker-end="url(#cls-arrow)"/>
+<path class="cls-edge" stroke-dasharray="6 4" d="M 293.6 375 L 361.1 494" marker-end="url(#cls-arrow)"/>
+<path class="cls-edge" stroke-dasharray="6 4" d="M 501.8 294 L 579.2 162" marker-end="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 604.4 346 L 532.4 346"/>
+<path class="cls-edge" stroke-dasharray="6 4" d="M 338.2 346 L 410.2 346"/>
 <line class="cls-note-link" x1="222.6" y1="111" x2="262.6" y2="41"/>
 <rect class="cls-box" x="63.4" y="24" width="159.2" height="174" rx="4"/>
 <text class="cls-ann" x="143" y="37">&lt;&lt;abstract&gt;&gt;</text>
@@ -35,17 +35,17 @@
 <line class="cls-line" x1="63.4" y1="152" x2="222.6" y2="152"/>
 <text class="cls-member" x="73.4" y="166">+makeSound()* void</text>
 <text class="cls-member" x="73.4" y="184">+move() void</text>
-<rect class="cls-box" x="24" y="294" width="122.2" height="104" rx="4"/>
-<text class="cls-name" x="85.1" y="309">Dog</text>
-<line class="cls-line" x1="24" y1="324" x2="146.2" y2="324"/>
-<text class="cls-member" x="34" y="338">+String breed</text>
-<line class="cls-line" x1="24" y1="352" x2="146.2" y2="352"/>
-<text class="cls-member" x="34" y="366">+bark() void</text>
-<text class="cls-member" x="34" y="384">+fetch() void</text>
-<rect class="cls-box" x="218.2" y="317" width="122.2" height="58" rx="4"/>
-<text class="cls-name" x="279.3" y="332">Cat</text>
-<line class="cls-line" x1="218.2" y1="347" x2="340.4" y2="347"/>
-<text class="cls-member" x="228.2" y="361">+String color</text>
+<rect class="cls-box" x="410.2" y="294" width="122.2" height="104" rx="4"/>
+<text class="cls-name" x="471.3" y="309">Dog</text>
+<line class="cls-line" x1="410.2" y1="324" x2="532.4" y2="324"/>
+<text class="cls-member" x="420.2" y="338">+String breed</text>
+<line class="cls-line" x1="410.2" y1="352" x2="532.4" y2="352"/>
+<text class="cls-member" x="420.2" y="366">+bark() void</text>
+<text class="cls-member" x="420.2" y="384">+fetch() void</text>
+<rect class="cls-box" x="216" y="317" width="122.2" height="58" rx="4"/>
+<text class="cls-name" x="277.1" y="332">Cat</text>
+<line class="cls-line" x1="216" y1="347" x2="338.2" y2="347"/>
+<text class="cls-member" x="226" y="361">+String color</text>
 <rect class="cls-box" x="294.6" y="59" width="166.6" height="104" rx="4"/>
 <text class="cls-name" x="377.9" y="74">Owner</text>
 <line class="cls-line" x1="294.6" y1="89" x2="461.2" y2="89"/>
@@ -62,39 +62,39 @@
 <line class="cls-line" x1="533.2" y1="106" x2="685" y2="106"/>
 <line class="cls-line" x1="533.2" y1="134" x2="685" y2="134"/>
 <text class="cls-member" x="543.2" y="148">+pay(amount) bool</text>
-<rect class="cls-box" x="412.4" y="331" width="120" height="30" rx="4"/>
-<text class="cls-name" x="472.4" y="346">Kennel</text>
-<rect class="cls-box" x="604.4" y="303" width="120" height="86" rx="4"/>
-<text class="cls-name" x="664.4" y="318">মাছ Fish</text>
-<line class="cls-line" x1="604.4" y1="333" x2="724.4" y2="333"/>
-<line class="cls-line" x1="604.4" y1="361" x2="724.4" y2="361"/>
-<text class="cls-member" x="614.4" y="375">+swim() void</text>
+<rect class="cls-box" x="604.4" y="331" width="120" height="30" rx="4"/>
+<text class="cls-name" x="664.4" y="346">Kennel</text>
+<rect class="cls-box" x="24" y="303" width="120" height="86" rx="4"/>
+<text class="cls-name" x="84" y="318">মাছ Fish</text>
+<line class="cls-line" x1="24" y1="333" x2="144" y2="333"/>
+<line class="cls-line" x1="24" y1="361" x2="144" y2="361"/>
+<text class="cls-member" x="34" y="375">+swim() void</text>
 <path d="M 262.6 24 L 435.6 24 L 447.6 36 L 447.6 58 L 262.6 58 Z" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
 <path d="M 435.6 24 L 435.6 36 L 447.6 36" fill="none" stroke="#ca8a04" stroke-width="1.2"/>
 <text class="cls-note" x="272.6" y="42">Base class for all pets</text>
 <path d="M 24 576 L 218 576 L 230 588 L 230 610 L 24 610 Z" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
 <path d="M 218 576 L 218 588 L 230 588" fill="none" stroke="#ca8a04" stroke-width="1.2"/>
 <text class="cls-note" x="34" y="594">Kennel capacity is limited</text>
-<rect x="209" y="248.5" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-edge-label" x="228" y="257.5">is a</text>
-<rect x="210.7" y="221" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-edge-label" x="229.7" y="230">owns</text>
-<rect x="273.1" y="162.6" width="17" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-card" x="281.6" y="171.6">1</text>
-<rect x="142.4" y="259.1" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-card" x="161.4" y="268.1">many</text>
-<rect x="301.3" y="231" width="45" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-edge-label" x="323.8" y="240">feeds</text>
-<rect x="326.5" y="170.5" width="17" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-card" x="335" y="179.5">1</text>
-<rect x="269.5" y="281.4" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-card" x="288.5" y="290.4">0..*</text>
-<rect x="214.8" y="429.1" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-edge-label" x="240.8" y="438.1">visits</text>
-<rect x="298.9" y="425.5" width="59" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-edge-label" x="328.4" y="434.5">checkup</text>
-<rect x="253.3" y="379" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-edge-label" x="279.3" y="388">houses</text>
-<rect x="156.2" y="337" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
-<text class="cls-edge-label" x="182.2" y="346">rivals</text>
+<rect x="207.6" y="248.5" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="226.6" y="257.5">is a</text>
+<rect x="405.6" y="219.5" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="424.6" y="228.5">owns</text>
+<rect x="385.3" y="177.1" width="17" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="393.8" y="186.1">1</text>
+<rect x="412.3" y="271.5" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="431.3" y="280.5">many</text>
+<rect x="300.1" y="231" width="45" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="322.6" y="240">feeds</text>
+<rect x="325.9" y="170.4" width="17" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="334.4" y="179.4">1</text>
+<rect x="267.8" y="281.3" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="286.8" y="290.3">0..*</text>
+<rect x="388.5" y="437" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="414.5" y="446">visits</text>
+<rect x="297.9" y="425.5" width="59" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="327.4" y="434.5">checkup</text>
+<rect x="542.4" y="337" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="568.4" y="346">houses</text>
+<rect x="348.2" y="337" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="374.2" y="346">rivals</text>
 </svg>

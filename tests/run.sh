@@ -239,6 +239,34 @@ printf '# Doc\n\n```mermaid\nflowchart LR\n A --> B\n```\n\ntext\n\n```mermaid\n
 ./build/rattle-mermaid --markdown "$md/doc.md" --out-dir "$md/out" > /dev/null && test -f "$md/out/diagram-1.svg" && test -f "$md/out/diagram-2.svg" && echo "ok   --markdown batch"
 rm -rf "$md"
 
+# Sugiyama crossing minimization: naive input order crosses ~11 times;
+# the optimized ordering puts B<A<D<C over Y<Z<W<X (1 crossing left).
+cross_svg=$(./build/rattle-mermaid tests/crossing.mmd)
+node_x() { printf '%s' "$cross_svg" | sed -n "s/.*node-label\" x=\"\([0-9.]*\)\"[^>]*>$1<.*/\1/p" | head -1; }
+bx=$(node_x B); ax=$(node_x A); dx=$(node_x D); cx=$(node_x C)
+if awk -v b="$bx" -v a="$ax" -v d="$dx" -v c="$cx" 'BEGIN{exit !(b<a && a<d && d<c)}'; then
+    echo "ok   crossing minimization order"
+else
+    echo "FAIL crossing order B=$bx A=$ax D=$dx C=$cx"; fail=1
+fi
+# Long edges route through dummy waypoints (polyline, not a bow).
+printf 'flowchart TD\n A --> B\n B --> C\n A --> C\n' | ./build/rattle-mermaid | grep -q '<path class="edge" d="M [^"]* L ' && echo "ok   dummy waypoint routing"
+# Init directive curve + look actually change the drawing.
+printf '%%%%{init: {"flowchart":{"curve":"step"}}}%%%%\nflowchart LR\n A --> B\n' | ./build/rattle-mermaid | grep -q 'd="M [^"]* L [^"]* L ' && echo "ok   curve step"
+printf '%%%%{init: {"flowchart":{"curve":"basis"}}}%%%%\nflowchart LR\n A --> B\n' | ./build/rattle-mermaid | grep -q ' C ' && echo "ok   curve basis"
+printf '%%%%{init: {"look":"handDrawn"}}%%%%\nflowchart LR\n A --> B\n' | ./build/rattle-mermaid | grep -q 'feTurbulence' && echo "ok   look handDrawn"
+printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --theme github-light | grep -q 'ddf4ff' && echo "ok   theme github-light"
+printf '%%%%{init: {"theme":"dark","themeVariables":{"primaryColor":"#ff0000"}}}%%%%\nflowchart LR\n A --> B\n' | ./build/rattle-mermaid | grep -q '#ff0000' && echo "ok   themeVariables over theme"
+if printf 'flowchart LR\n A -->\n' | ./build/rattle-mermaid --check 2>/tmp/rm-err.txt; then
+    echo "FAIL --check dangling edge accepted"; fail=1
+elif grep -q 'error: 2:4:' /tmp/rm-err.txt; then echo "ok   --check dangling edge line:col"; else
+    echo "FAIL --check dangling format"; fail=1; fi
+echo 'flowchart LR
+ A --> B' | ./build/rattle-mermaid - | grep -q '<svg' && echo "ok   stdin dash"
+./build/rattle-mermaid examples/class.mmd > /tmp/rm-det1.svg
+./build/rattle-mermaid examples/class.mmd > /tmp/rm-det2.svg
+cmp -s /tmp/rm-det1.svg /tmp/rm-det2.svg && echo "ok   determinism byte-identical"
+
 # Benchmark fixture renders
 ./build/rattle-mermaid benchmarks/big221.mmd | grep -q '<svg' && echo "ok   big221 benchmark fixture"
 

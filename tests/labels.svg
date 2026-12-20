@@ -11,23 +11,23 @@
 </style>
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="#64748b" stroke-width="1.8"/></marker><marker id="circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.6" fill="#ffffff" stroke="#64748b" stroke-width="1.6"/></marker></defs>
 <rect x="0" y="0" width="452" height="244" fill="#ffffff"/>
-<path class="edge" d="M 100 85.2 Q 132 70.2 164 85.2" marker-end="url(#arrow)"/>
-<rect class="edge-label-bg" x="110.5" y="53.8" width="43" height="18" rx="4"/>
-<text class="edge-label" x="132" y="62.8">sends</text>
-<path class="edge" stroke-dasharray="6 4" d="M 202 116 L 202 200 L 62 200 L 62 116" marker-end="url(#arrow)"/>
+<path class="edge" d="M 97.9 84.4 Q 125.4 59.8 161.9 63.9" marker-end="url(#arrow)"/>
+<path class="edge" stroke-dasharray="6 4" d="M 202 94.3 L 202 200 L 62 200 L 62 114.8" marker-end="url(#arrow)"/>
+<line class="edge-thick" x1="240" y1="70.3" x2="304" y2="48" marker-end="url(#arrow)"/>
+<path class="edge" d="M 100 90.8 L 202 111.3 L 304 48" marker-end="url(#arrow)"/>
+<line class="edge" x1="366" y1="72" x2="366" y2="112"/>
+<rect class="edge-label-bg" x="101.6" y="43.7" width="43" height="18" rx="4"/>
+<text class="edge-label" x="123.1" y="52.7">sends</text>
 <rect class="edge-label-bg" x="110.5" y="191" width="43" height="18" rx="4"/>
 <text class="edge-label" x="132" y="200">reply</text>
-<line class="edge-thick" x1="240" y1="92" x2="304" y2="48" marker-end="url(#arrow)"/>
-<rect class="edge-label-bg" x="236.5" y="61" width="71" height="18" rx="4"/>
-<text class="edge-label" x="272" y="70">fast path</text>
-<path class="edge" d="M 100 92 Q 202 26 304 48" marker-end="url(#arrow)"/>
-<rect class="edge-label-bg" x="177" y="39" width="50" height="18" rx="4"/>
-<text class="edge-label" x="202" y="48">direct</text>
-<line class="edge" x1="366" y1="72" x2="366" y2="112"/>
-<rect class="node-shape" x="24" y="68" width="76" height="48" rx="4"/>
-<text class="node-label" x="62" y="92">A</text>
-<rect class="node-shape" x="164" y="68" width="76" height="48" rx="4"/>
-<text class="node-label" x="202" y="92">B</text>
+<rect class="edge-label-bg" x="236.5" y="2.2" width="71" height="18" rx="4"/>
+<text class="edge-label" x="272" y="11.2">fast path</text>
+<rect class="edge-label-bg" x="183.8" y="98.1" width="50" height="18" rx="4"/>
+<text class="edge-label" x="208.8" y="107.1">direct</text>
+<rect class="node-shape" x="24" y="66.8" width="76" height="48" rx="4"/>
+<text class="node-label" x="62" y="90.8">A</text>
+<rect class="node-shape" x="164" y="46.3" width="76" height="48" rx="4"/>
+<text class="node-label" x="202" y="70.3">B</text>
 <rect class="node-shape" x="304" y="24" width="124" height="48" rx="4"/>
 <text class="node-label" x="366" y="48">Sink &amp; Store</text>
 <rect class="node-shape" x="328" y="112" width="76" height="48" rx="4"/>

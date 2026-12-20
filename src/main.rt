@@ -76,6 +76,7 @@ struct Edge {
     parallel_count: usize,
     dashed: bool,
     thick: bool,
+    waypoints: Vec<(f64, f64)>, // dummy-node routing points (Sugiyama)
 }
 
 #[derive(Clone)]
@@ -159,6 +160,13 @@ fn main() {
         i += 1;
     }
 
+    if !theme.is_empty()
+        && theme != "default" && theme != "dark" && theme != "forest"
+        && theme != "neutral" && theme != "github-light" && theme != "github-dark"
+    {
+        eprintln!("error: unknown theme '{}' (expected default, dark, forest, neutral, github-light, github-dark)", theme);
+        std::process::exit(2);
+    }
     if let Some(md) = markdown_path {
         std::process::exit(run_markdown(&md, &out_dir, &theme, transparent, check_only));
     }
@@ -179,6 +187,12 @@ fn main() {
         }
     };
 
+    if check_only {
+        if let Err(msg) = validate_source(&source) {
+            eprintln!("error: {}", msg);
+            std::process::exit(1);
+        }
+    }
     match render_source(&source, &theme, transparent) {
         Ok(svg) => {
             if check_only { return; }
@@ -211,7 +225,7 @@ fn render_source(source: &str, theme: &str, transparent: bool) -> Result<String,
         if diagram.nodes.is_empty() {
             return Err("no diagram nodes found in input (unsupported diagram type?)".to_string());
         }
-        render(&diagram)
+        render(&diagram, &normalize_curve(&init.5))
     };
     Ok(apply_theme(&svg, &th, transparent, &init))
 }
@@ -248,6 +262,13 @@ fn run_markdown(path: &str, out_dir: &str, theme: &str, transparent: bool, check
         } else if in_fence && (t.starts_with("```") || t.starts_with("~~~")) {
             in_fence = false;
             count += 1;
+            if check_only {
+                if let Err(msg) = validate_source(&buf) {
+                    eprintln!("error: diagram {}: {}", count, msg);
+                    failed += 1;
+                    continue;
+                }
+            }
             match render_source(&buf, theme, transparent) {
                 Ok(svg) => {
                     if !check_only {
@@ -313,7 +334,8 @@ fn parse_init(source: &str) -> (String, String, String, String, String, String, 
 fn theme_palette(name: &str) -> Option<(&'static str, &'static str, &'static str, &'static str, &'static str)> {
     // (background, panel, text, muted/line, accent)
     match name {
-        "" | "default" | "github-light" => None,
+        "" | "default" => None,
+        "github-light" => Some(("#ffffff", "#ddf4ff", "#1f2328", "#57606a", "#0969da")),
         "dark" => Some(("#1f2430", "#2a3040", "#e6e9f0", "#9aa4b8", "#8b9cf9")),
         "github-dark" => Some(("#0d1117", "#161b22", "#e6edf3", "#8b949e", "#58a6ff")),
         "forest" => Some(("#f4fbf4", "#dcf2dc", "#1c3a24", "#5b7d63", "#2e7d32")),
@@ -337,11 +359,25 @@ fn apply_theme(svg: &str, theme: &str, transparent: bool, init: &(String, String
             out = out.replace(&from.to_uppercase(), to);
         }
     }
-    // themeVariables overrides
-    if !init.4.is_empty() { out = out.replace("#ffffff", &init.4); }
-    if !init.1.is_empty() { out = out.replace("#eef2ff", &init.1); }
-    if !init.2.is_empty() { out = out.replace("#1e1b4b", &init.2); }
-    if !init.3.is_empty() { out = out.replace("#64748b", &init.3); }
+    // themeVariables overrides (win over the theme palette too: the
+    // themed tokens are replaced as well as the default ones)
+    let pal = theme_palette(theme);
+    if !init.4.is_empty() {
+        out = out.replace("#ffffff", &init.4);
+        if let Some(p) = pal { out = out.replace(p.0, &init.4); }
+    }
+    if !init.1.is_empty() {
+        out = out.replace("#eef2ff", &init.1);
+        if let Some(p) = pal { out = out.replace(p.1, &init.1); }
+    }
+    if !init.2.is_empty() {
+        out = out.replace("#1e1b4b", &init.2);
+        if let Some(p) = pal { out = out.replace(p.2, &init.2); }
+    }
+    if !init.3.is_empty() {
+        out = out.replace("#64748b", &init.3);
+        if let Some(p) = pal { out = out.replace(p.3, &init.3); }
+    }
     if transparent {
         // Drop full-canvas background rects (first rect with fill bg/white)
         if let Some(start) = out.find("<rect") {
@@ -355,6 +391,9 @@ fn apply_theme(svg: &str, theme: &str, transparent: bool, init: &(String, String
             }
         }
         out = out.replace("opacity:0.85", "opacity:0.55");
+    }
+    if init.6.to_lowercase().replace('-', "") == "handdrawn" {
+        out = apply_look(&out);
     }
     out
 }
@@ -959,6 +998,7 @@ fn parse_chain2(d: &mut Diagram, stmt: &str, group: i32) {
                         parallel_count: 1,
                         dashed: op.dashed,
                         thick: op.thick,
+                        waypoints: Vec::new(),
                     });
                 }
             }
@@ -1171,6 +1211,14 @@ fn assign_layers(d: &mut Diagram) {
     }
 }
 
+/// Sugiyama layout: cycle reversal + longest-path ranking
+/// (assign_layers), dummy nodes for long edges, barycenter/median
+/// crossing minimization with adjacent swaps (sg_minimize), then
+/// median-alignment coordinate assignment (Brandes-Kopf style: each
+/// item is pulled toward the median of its neighbours while minimum
+/// separation inside the layer is enforced). Dummy centres become
+/// edge waypoints so long edges route through the layers instead of
+/// cutting across intermediate nodes.
 fn layout(d: &mut Diagram) -> (f64, f64) {
     let n = d.nodes.len();
     assign_layers(d);
@@ -1188,92 +1236,71 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         d.nodes[i].h = h;
         i += 1;
     }
-    // Cross-axis ordering within layers: barycenter sweeps (neighbours'
-    // mean position) so connected nodes sit near each other and edges do
-    // not cut across unrelated nodes. Stable, deterministic.
-    let mut order: Vec<usize> = (0..n).collect();
-    let mut pos: Vec<f64> = vec![0.0; n];
-    let mut sweep = 0usize;
-    while sweep < 8 {
-        // current position index within each layer
-        let mut counters: Vec<usize> = vec![0; max_layer + 1];
-        for &idx in order.iter() {
-            let l = d.nodes[idx].layer;
-            pos[idx] = counters[l] as f64;
-            counters[l] += 1;
+    let layers: Vec<usize> = d.nodes.iter().map(|nd| nd.layer).collect();
+    let mut order_edges: Vec<(usize, usize)> = Vec::new();
+    let mut order_edge_idx: Vec<usize> = Vec::new();
+    let mut ei = 0usize;
+    while ei < d.edges.len() {
+        let e = &d.edges[ei];
+        if !e.back_edge && e.from != e.to && layers[e.from] != layers[e.to] {
+            order_edges.push((e.from, e.to));
+            order_edge_idx.push(ei);
         }
-        let mut key: Vec<f64> = vec![0.0; n];
-        let mut idx2 = 0usize;
-        while idx2 < n {
-            let mut sum = 0.0;
-            let mut cnt = 0usize;
-            for e in d.edges.iter() {
-                if e.back_edge {
-                    continue;
-                }
-                let other = if e.from == idx2 && e.to != idx2 {
-                    Some(e.to)
-                } else if e.to == idx2 && e.from != idx2 {
-                    Some(e.from)
-                } else {
-                    None
-                };
-                if let Some(o) = other {
-                    sum += pos[o];
-                    cnt += 1;
-                }
-            }
-            key[idx2] = if cnt > 0 {
-                sum / cnt as f64
-            } else {
-                pos[idx2]
-            };
-            idx2 += 1;
+        ei += 1;
+    }
+    let (item_layer, exp_edges, dummies) = sg_expand(&layers, &order_edges);
+    let m = item_layer.len();
+    let mut order: Vec<usize> = (0..m).collect();
+    let mut a = 1usize;
+    while a < order.len() {
+        let mut b = a;
+        while b > 0 && item_layer[order[b - 1]] > item_layer[order[b]] {
+            order.swap(b - 1, b);
+            b -= 1;
         }
-        // Stable insertion sort by (layer, key); n is small.
-        let mut a = 1usize;
-        while a < order.len() {
-            let mut b = a;
-            while b > 0 {
-                let (x, y) = (order[b - 1], order[b]);
-                let swap = d.nodes[x].layer > d.nodes[y].layer
-                    || (d.nodes[x].layer == d.nodes[y].layer && key[x] > key[y] + 0.001);
-                if swap {
-                    order.swap(b - 1, b);
-                    b -= 1;
-                } else {
-                    break;
-                }
-            }
-            a += 1;
-        }
-        sweep += 1;
+        a += 1;
+    }
+    let order = sg_minimize(order, &item_layer, &exp_edges);
+    let mut item_size: Vec<f64> = vec![2.0; m];
+    let mut j = 0usize;
+    while j < n {
+        item_size[j] = if horizontal { d.nodes[j].h } else { d.nodes[j].w };
+        j += 1;
     }
     let layer_gap = 64.0;
     let cross_gap = 40.0;
     let margin = 24.0;
+    let gap_between = |x: usize, y: usize| -> f64 {
+        if x >= n || y >= n {
+            16.0
+        } else {
+            cross_gap
+        }
+    };
     let mut thickness: Vec<f64> = vec![0.0; max_layer + 1];
-    let mut cross_extent: Vec<f64> = vec![0.0; max_layer + 1];
-    let mut layer_count: Vec<usize> = vec![0; max_layer + 1];
     for node in d.nodes.iter() {
         let t = if horizontal { node.w } else { node.h };
         if t > thickness[node.layer] {
             thickness[node.layer] = t;
         }
-        let c = if horizontal { node.h } else { node.w };
-        cross_extent[node.layer] += c;
-        layer_count[node.layer] += 1;
+    }
+    let mut cross_extent: Vec<f64> = vec![0.0; max_layer + 1];
+    {
+        let mut prev: Vec<i32> = vec![-1; max_layer + 1];
+        for &idx in order.iter() {
+            let l = item_layer[idx];
+            if prev[l] >= 0 {
+                cross_extent[l] += gap_between(prev[l] as usize, idx);
+            }
+            cross_extent[l] += item_size[idx];
+            prev[l] = idx as i32;
+        }
     }
     let mut max_cross = 0.0f64;
-    let mut l = 0usize;
-    while l <= max_layer {
-        if layer_count[l] > 1 {
-            cross_extent[l] += cross_gap * (layer_count[l] - 1) as f64;
+    for &e in cross_extent.iter() {
+        if e > max_cross {
+            max_cross = e;
         }
-        if cross_extent[l] > max_cross {
-            max_cross = cross_extent[l];
-        }
-        l += 1;
     }
     let mut axis_pos: Vec<f64> = vec![0.0; max_layer + 1];
     let mut cursor = margin;
@@ -1284,32 +1311,172 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         l2 += 1;
     }
     let axis_total = cursor - layer_gap + margin;
-    let mut cross_total = max_cross + margin * 2.0;
-    let mut cross_cursor: Vec<f64> = vec![0.0; max_layer + 1];
-    let mut l3 = 0usize;
-    while l3 <= max_layer {
-        cross_cursor[l3] = margin + (max_cross - cross_extent[l3]) / 2.0;
-        l3 += 1;
+    let mut centre: Vec<f64> = vec![0.0; m];
+    {
+        let mut cross_cursor: Vec<f64> = vec![0.0; max_layer + 1];
+        let mut prev: Vec<i32> = vec![-1; max_layer + 1];
+        let mut l3 = 0usize;
+        while l3 <= max_layer {
+            cross_cursor[l3] = margin + (max_cross - cross_extent[l3]) / 2.0;
+            l3 += 1;
+        }
+        for &idx in order.iter() {
+            let l = item_layer[idx];
+            if prev[l] >= 0 {
+                cross_cursor[l] += gap_between(prev[l] as usize, idx);
+            }
+            centre[idx] = cross_cursor[l] + item_size[idx] / 2.0;
+            cross_cursor[l] += item_size[idx];
+            prev[l] = idx as i32;
+        }
     }
-    for &j in order.iter() {
-        let layer = d.nodes[j].layer;
-        let cross_size = if horizontal { d.nodes[j].h } else { d.nodes[j].w };
-        let cross_center = cross_cursor[layer] + cross_size / 2.0;
-        cross_cursor[layer] += cross_size + cross_gap;
-        let mut axis_center = axis_pos[layer];
-        if d.direction == "BT" || d.direction == "RL" {
+    // Median-alignment coordinate assignment.
+    let mut pass = 0usize;
+    while pass < 6 {
+        let down = pass % 2 == 0;
+        let mut li = 0usize;
+        while li <= max_layer {
+            let l = if down { li } else { max_layer - li };
+            li += 1;
+            let mut items: Vec<usize> = Vec::new();
+            for &idx in order.iter() {
+                if item_layer[idx] == l {
+                    items.push(idx);
+                }
+            }
+            if items.is_empty() {
+                continue;
+            }
+            let snapshot = centre.clone();
+            let mut desired: Vec<f64> = Vec::new();
+            for &idx in items.iter() {
+                let mut neigh: Vec<f64> = Vec::new();
+                for &(x, y) in exp_edges.iter() {
+                    if x == idx {
+                        neigh.push(snapshot[y]);
+                    } else if y == idx {
+                        neigh.push(snapshot[x]);
+                    }
+                }
+                if neigh.is_empty() {
+                    desired.push(snapshot[idx]);
+                } else {
+                    let mut x2 = 1usize;
+                    while x2 < neigh.len() {
+                        let mut y2 = x2;
+                        while y2 > 0 && neigh[y2 - 1] > neigh[y2] {
+                            neigh.swap(y2 - 1, y2);
+                            y2 -= 1;
+                        }
+                        x2 += 1;
+                    }
+                    let mid = neigh.len() / 2;
+                    desired.push(if neigh.len() % 2 == 1 {
+                        neigh[mid]
+                    } else {
+                        (neigh[mid - 1] + neigh[mid]) / 2.0
+                    });
+                }
+            }
+            // Clamp to the packed extent so alignment straightens
+            // edges without inflating the canvas.
+            let mut ci = 0usize;
+            while ci < items.len() {
+                let lo = margin + item_size[items[ci]] / 2.0;
+                let hi = margin + max_cross - item_size[items[ci]] / 2.0;
+                if desired[ci] < lo {
+                    desired[ci] = lo;
+                }
+                if desired[ci] > hi.max(lo) {
+                    desired[ci] = hi.max(lo);
+                }
+                ci += 1;
+            }
+            let mut round = 0usize;
+            while round < 3 {
+                let mut k = 1usize;
+                while k < items.len() {
+                    let min_dist = (item_size[items[k - 1]] + item_size[items[k]]) / 2.0
+                        + gap_between(items[k - 1], items[k]);
+                    if desired[k] < desired[k - 1] + min_dist {
+                        desired[k] = desired[k - 1] + min_dist;
+                    }
+                    k += 1;
+                }
+                // Pull back inside the right bound, then re-separate.
+                let last = items.len() - 1;
+                let hi = margin + max_cross - item_size[items[last]] / 2.0;
+                if desired[last] > hi {
+                    desired[last] = hi;
+                }
+                let mut k2 = items.len() - 1;
+                while k2 > 0 {
+                    let min_dist = (item_size[items[k2 - 1]] + item_size[items[k2]]) / 2.0
+                        + gap_between(items[k2 - 1], items[k2]);
+                    if desired[k2 - 1] > desired[k2] - min_dist {
+                        desired[k2 - 1] = desired[k2] - min_dist;
+                    }
+                    k2 -= 1;
+                }
+                round += 1;
+            }
+            let mut k3 = 0usize;
+            while k3 < items.len() {
+                centre[items[k3]] = desired[k3];
+                k3 += 1;
+            }
+        }
+        pass += 1;
+    }
+    let mut min_edge = f64::MAX;
+    let mut max_edge = f64::MIN;
+    let mut q = 0usize;
+    while q < m {
+        min_edge = min_edge.min(centre[q] - item_size[q] / 2.0);
+        max_edge = max_edge.max(centre[q] + item_size[q] / 2.0);
+        q += 1;
+    }
+    let shift = margin - min_edge;
+    let mut q2 = 0usize;
+    while q2 < m {
+        centre[q2] += shift;
+        q2 += 1;
+    }
+    let mut cross_total = max_edge + shift + margin;
+    let flip = d.direction == "BT" || d.direction == "RL";
+    let mut j2 = 0usize;
+    while j2 < n {
+        let mut axis_center = axis_pos[d.nodes[j2].layer];
+        if flip {
             axis_center = axis_total - axis_center;
         }
         if horizontal {
-            d.nodes[j].x = axis_center;
-            d.nodes[j].y = cross_center;
+            d.nodes[j2].x = axis_center;
+            d.nodes[j2].y = centre[j2];
         } else {
-            d.nodes[j].x = cross_center;
-            d.nodes[j].y = axis_center;
+            d.nodes[j2].x = centre[j2];
+            d.nodes[j2].y = axis_center;
         }
+        j2 += 1;
     }
-    // Keep non-members out of subgraph boxes: shift any non-member whose
-    // centre falls inside a group box beyond the box's cross-axis edge.
+    let mut oe = 0usize;
+    while oe < order_edges.len() {
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        for &dummy in dummies[oe].iter() {
+            let mut axis_center = axis_pos[item_layer[dummy]];
+            if flip {
+                axis_center = axis_total - axis_center;
+            }
+            if horizontal {
+                pts.push((axis_center, centre[dummy]));
+            } else {
+                pts.push((centre[dummy], axis_center));
+            }
+        }
+        d.edges[order_edge_idx[oe]].waypoints = pts;
+        oe += 1;
+    }
+    // Keep non-members out of subgraph boxes.
     let mut g = 0usize;
     while g < d.groups.len() {
         let (mut min_c, mut max_c, mut min_a, mut max_a, mut any) =
@@ -1317,40 +1484,40 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         for node in d.nodes.iter() {
             if group_is_ancestor(&d.groups, g as i32, node.group) {
                 any = true;
-                let (c, a, cs, asz) = if horizontal {
+                let (c, a2, cs, asz) = if horizontal {
                     (node.y, node.x, node.h, node.w)
                 } else {
                     (node.x, node.y, node.w, node.h)
                 };
                 min_c = min_c.min(c - cs / 2.0);
                 max_c = max_c.max(c + cs / 2.0);
-                min_a = min_a.min(a - asz / 2.0);
-                max_a = max_a.max(a + asz / 2.0);
+                min_a = min_a.min(a2 - asz / 2.0);
+                max_a = max_a.max(a2 + asz / 2.0);
             }
         }
         if any {
             let pad = 16.0;
-            let mut j = 0usize;
-            while j < n {
-                if !group_is_ancestor(&d.groups, g as i32, d.nodes[j].group) {
-                    let (c, a, cs) = if horizontal {
-                        (d.nodes[j].y, d.nodes[j].x, d.nodes[j].h)
+            let mut j3 = 0usize;
+            while j3 < n {
+                if !group_is_ancestor(&d.groups, g as i32, d.nodes[j3].group) {
+                    let (c, a2, cs) = if horizontal {
+                        (d.nodes[j3].y, d.nodes[j3].x, d.nodes[j3].h)
                     } else {
-                        (d.nodes[j].x, d.nodes[j].y, d.nodes[j].w)
+                        (d.nodes[j3].x, d.nodes[j3].y, d.nodes[j3].w)
                     };
-                    if c > min_c - pad && c < max_c + pad && a > min_a - pad - 14.0 && a < max_a + pad {
+                    if c > min_c - pad && c < max_c + pad && a2 > min_a - pad - 14.0 && a2 < max_a + pad {
                         let new_c = max_c + pad + cs / 2.0 + 12.0;
                         if horizontal {
-                            d.nodes[j].y = new_c;
+                            d.nodes[j3].y = new_c;
                         } else {
-                            d.nodes[j].x = new_c;
+                            d.nodes[j3].x = new_c;
                         }
                         if new_c + cs / 2.0 + margin > cross_total {
                             cross_total = new_c + cs / 2.0 + margin;
                         }
                     }
                 }
-                j += 1;
+                j3 += 1;
             }
         }
         g += 1;
@@ -1413,7 +1580,7 @@ fn fmt(n: f64) -> String {
     }
 }
 
-fn render(d: &Diagram) -> String {
+fn render(d: &Diagram, curve: &str) -> String {
     let mut d = Diagram {
         direction: d.direction.clone(),
         nodes: d.nodes.clone(),
@@ -1546,6 +1713,7 @@ fn render(d: &Diagram) -> String {
     // Edges
     let horizontal = d.direction == "LR" || d.direction == "RL";
     let mut back_lane = 0usize;
+    let mut edge_labels: Vec<(String, f64, f64)> = Vec::new();
     for edge in d.edges.iter() {
         let a = d.nodes[edge.from].clone();
         let b = d.nodes[edge.to].clone();
@@ -1663,45 +1831,36 @@ fn render(d: &Diagram) -> String {
             label_y = 0.25 * sy + 0.5 * cy + 0.25 * ty + py * side * 15.0;
         } else {
             let (x1, y1, x2, y2) = edge_points(&d.direction, &a, &b);
-            let layer_diff = if a.layer > b.layer {
-                a.layer - b.layer
-            } else {
-                b.layer - a.layer
-            };
-            if layer_diff > 1 {
-                // Long edge skipping layers: bow it away from the centre
-                // so it does not cut through intermediate nodes.
-                let mid_cross = if horizontal {
-                    (y1 + y2) / 2.0
-                } else {
-                    (x1 + x2) / 2.0
-                };
-                let cross_total = if horizontal { height } else { width };
-                let bow = if mid_cross < cross_total / 2.0 {
-                    -44.0
-                } else {
-                    44.0
-                };
-                let (cx, cy) = if horizontal {
-                    ((x1 + x2) / 2.0, (y1 + y2) / 2.0 + bow)
-                } else {
-                    ((x1 + x2) / 2.0 + bow, (y1 + y2) / 2.0)
-                };
+            if !edge.waypoints.is_empty() {
+                // Long edge routed through its dummy-node waypoints.
+                let mut pts: Vec<(f64, f64)> = vec![(x1, y1)];
+                for &wp in edge.waypoints.iter() {
+                    pts.push(wp);
+                }
+                pts.push((x2, y2));
                 svg.push_str(&format!(
-                    "<path class=\"{}\"{} d=\"M {} {} Q {} {} {} {}\"{}{}/>\n",
+                    "<path class=\"{}\"{} d=\"{}\"{}{}/>\n",
                     class,
                     dash,
-                    fmt(x1),
-                    fmt(y1),
-                    fmt(cx),
-                    fmt(cy),
-                    fmt(x2),
-                    fmt(y2),
+                    edge_path(&pts, curve, horizontal),
                     marker_end,
                     marker_start
                 ));
-                label_x = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
-                label_y = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+                let (lx, ly) = polyline_midpoint(&pts);
+                label_x = lx;
+                label_y = ly;
+            } else if curve == "basis" || curve == "step" || curve == "stepBefore" || curve == "stepAfter" {
+                let pts: Vec<(f64, f64)> = vec![(x1, y1), (x2, y2)];
+                svg.push_str(&format!(
+                    "<path class=\"{}\"{} d=\"{}\"{}{}/>\n",
+                    class,
+                    dash,
+                    edge_path(&pts, curve, horizontal),
+                    marker_end,
+                    marker_start
+                ));
+                label_x = (x1 + x2) / 2.0;
+                label_y = (y1 + y2) / 2.0;
             } else {
                 svg.push_str(&format!(
                     "<line class=\"{}\"{} x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"{}{}/>\n",
@@ -1719,18 +1878,57 @@ fn render(d: &Diagram) -> String {
             }
         }
         if !edge.label.is_empty() {
-            let w = edge.label.chars().count() as f64 * 7.0 + 8.0;
+            edge_labels.push((edge.label.clone(), label_x, label_y));
+        }
+    }
+    // Edge labels with collision avoidance against node boxes and
+    // previously placed labels: deterministic offsets, first clear wins.
+    {
+        let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
+        for node in d.nodes.iter() {
+            placed.push((node.x - node.w / 2.0, node.y - node.h / 2.0, node.w, node.h));
+        }
+        let offsets: Vec<(f64, f64)> = vec![
+            (0.0, 0.0), (0.0, -16.0), (0.0, 16.0), (-28.0, 0.0), (28.0, 0.0),
+            (0.0, -32.0), (0.0, 32.0), (-44.0, -16.0), (44.0, 16.0),
+            (-44.0, 16.0), (44.0, -16.0), (0.0, -48.0), (0.0, 48.0),
+        ];
+        for (label, lx, ly) in edge_labels.iter() {
+            let w = label.chars().count() as f64 * 7.0 + 8.0;
+            let h = 18.0;
+            let mut chosen = (*lx, *ly);
+            let mut oi = 0usize;
+            while oi < offsets.len() {
+                let (cx, cy) = (lx + offsets[oi].0, ly + offsets[oi].1);
+                let mut clear = true;
+                for &(ox, oy, ow, oh) in placed.iter() {
+                    if cx - w / 2.0 < ox + ow - 2.0
+                        && cx + w / 2.0 > ox + 2.0
+                        && cy - h / 2.0 < oy + oh - 2.0
+                        && cy + h / 2.0 > oy + 2.0
+                    {
+                        clear = false;
+                        break;
+                    }
+                }
+                if clear {
+                    chosen = (cx, cy);
+                    break;
+                }
+                oi += 1;
+            }
+            placed.push((chosen.0 - w / 2.0, chosen.1 - h / 2.0, w, h));
             svg.push_str(&format!(
                 "<rect class=\"edge-label-bg\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"18\" rx=\"4\"/>\n",
-                fmt(label_x - w / 2.0),
-                fmt(label_y - 9.0),
+                fmt(chosen.0 - w / 2.0),
+                fmt(chosen.1 - 9.0),
                 fmt(w)
             ));
             svg.push_str(&format!(
                 "<text class=\"edge-label\" x=\"{}\" y=\"{}\">{}</text>\n",
-                fmt(label_x),
-                fmt(label_y),
-                esc(&edge.label)
+                fmt(chosen.0),
+                fmt(chosen.1),
+                esc(label)
             ));
         }
     }
@@ -1821,6 +2019,105 @@ fn render(d: &Diagram) -> String {
     }
     svg.push_str("</svg>\n");
     svg
+}
+
+/// SVG path through routed points honouring flowchart.curve:
+/// basis = Catmull-Rom spline as cubic Beziers, step/stepBefore/
+/// stepAfter = orthogonal jogs, anything else = straight segments.
+fn edge_path(pts: &Vec<(f64, f64)>, curve: &str, horizontal: bool) -> String {
+    if pts.is_empty() {
+        return String::new();
+    }
+    let mut d = format!("M {} {}", fmt(pts[0].0), fmt(pts[0].1));
+    if pts.len() == 2 && curve == "basis" {
+        let (x1, y1) = pts[0];
+        let (x2, y2) = pts[1];
+        let (c1x, c1y, c2x, c2y) = if horizontal {
+            let dx = (x2 - x1) * 0.45;
+            (x1 + dx, y1, x2 - dx, y2)
+        } else {
+            let dy = (y2 - y1) * 0.45;
+            (x1, y1 + dy, x2, y2 - dy)
+        };
+        d.push_str(&format!(
+            " C {} {}, {} {}, {} {}",
+            fmt(c1x), fmt(c1y), fmt(c2x), fmt(c2y), fmt(x2), fmt(y2)
+        ));
+        return d;
+    }
+    let mut i = 1usize;
+    while i < pts.len() {
+        let (x, y) = pts[i];
+        if curve == "basis" {
+            let (px, py) = pts[i - 1];
+            let (ppx, ppy) = if i >= 2 { pts[i - 2] } else { pts[i - 1] };
+            let (nnx, nny) = if i + 1 < pts.len() { pts[i + 1] } else { pts[i] };
+            let c1x = px + (x - ppx) / 6.0;
+            let c1y = py + (y - ppy) / 6.0;
+            let c2x = x - (nnx - px) / 6.0;
+            let c2y = y - (nny - py) / 6.0;
+            d.push_str(&format!(
+                " C {} {}, {} {}, {} {}",
+                fmt(c1x), fmt(c1y), fmt(c2x), fmt(c2y), fmt(x), fmt(y)
+            ));
+        } else if curve == "step" || curve == "stepBefore" || curve == "stepAfter" {
+            let (px, py) = pts[i - 1];
+            if horizontal {
+                let mid = if curve == "stepBefore" {
+                    px
+                } else if curve == "stepAfter" {
+                    x
+                } else {
+                    (px + x) / 2.0
+                };
+                d.push_str(&format!(" L {} {} L {} {} L {} {}", fmt(mid), fmt(py), fmt(mid), fmt(y), fmt(x), fmt(y)));
+            } else {
+                let mid = if curve == "stepBefore" {
+                    py
+                } else if curve == "stepAfter" {
+                    y
+                } else {
+                    (py + y) / 2.0
+                };
+                d.push_str(&format!(" L {} {} L {} {} L {} {}", fmt(px), fmt(mid), fmt(x), fmt(mid), fmt(x), fmt(y)));
+            }
+        } else {
+            d.push_str(&format!(" L {} {}", fmt(x), fmt(y)));
+        }
+        i += 1;
+    }
+    d
+}
+
+fn polyline_midpoint(pts: &Vec<(f64, f64)>) -> (f64, f64) {
+    if pts.is_empty() {
+        return (0.0, 0.0);
+    }
+    if pts.len() == 1 {
+        return pts[0];
+    }
+    let mut total = 0.0;
+    let mut i = 1usize;
+    while i < pts.len() {
+        let dx = pts[i].0 - pts[i - 1].0;
+        let dy = pts[i].1 - pts[i - 1].1;
+        total += (dx * dx + dy * dy).sqrt();
+        i += 1;
+    }
+    let mut target = total / 2.0;
+    let mut j = 1usize;
+    while j < pts.len() {
+        let dx = pts[j].0 - pts[j - 1].0;
+        let dy = pts[j].1 - pts[j - 1].1;
+        let seg = (dx * dx + dy * dy).sqrt();
+        if seg >= target && seg > 0.0 {
+            let t = target / seg;
+            return (pts[j - 1].0 + dx * t, pts[j - 1].1 + dy * t);
+        }
+        target -= seg;
+        j += 1;
+    }
+    pts[pts.len() - 1]
 }
 
 fn edge_points(direction: &str, a: &Node, b: &Node) -> (f64, f64, f64, f64) {
@@ -3796,6 +4093,7 @@ fn cls_grid(
     reverse: bool,
     gap_cross: f64,
     gap_axis: f64,
+    order: &Vec<usize>,
 ) -> (Vec<(f64, f64)>, f64, f64) {
     let n = layers.len();
     let mut pos: Vec<(f64, f64)> = vec![(0.0, 0.0); n];
@@ -3866,8 +4164,10 @@ fn cls_grid(
         cross_cursor[l3] = (max_cross - cross_total[l3]) / 2.0;
         l3 += 1;
     }
-    let mut b = 0usize;
-    while b < n {
+    let mut bi = 0usize;
+    while bi < order.len() {
+        let b = order[bi];
+        bi += 1;
         let l = eff(b);
         let cross = if horizontal { hs[b] } else { ws[b] };
         let axis = if horizontal { ws[b] } else { hs[b] };
@@ -3879,7 +4179,6 @@ fn cls_grid(
         } else {
             (cross_pos, axis_pos)
         };
-        b += 1;
     }
     if horizontal {
         (pos, axis_total, max_cross)
@@ -4716,7 +5015,7 @@ fn cls_layout(
     let horizontal = direction == "LR" || direction == "RL";
     let reverse = direction == "BT" || direction == "RL";
     let (pos, content_w, content_h) =
-        cls_grid(&layers, &ws, &hs, horizontal, reverse, 72.0, 96.0);
+        cls_grid(&layers, &ws, &hs, horizontal, reverse, 72.0, 96.0, &sg_order_real(n, &layers, &flow));
     let margin = 24.0;
     let mut p = 0usize;
     while p < n {
@@ -5592,7 +5891,7 @@ fn st_layout_level(
     let horizontal = direction == "LR" || direction == "RL";
     let reverse = direction == "BT" || direction == "RL";
     let (pos, extent_w, extent_h) =
-        cls_grid(&layers, &ws, &hs, horizontal, reverse, 46.0, 64.0);
+        cls_grid(&layers, &ws, &hs, horizontal, reverse, 46.0, 64.0, &sg_order_real(children.len(), &layers, &flow));
     let mut q = 0usize;
     while q < children.len() {
         states[children[q]].x = pos[q].0;
@@ -6551,13 +6850,18 @@ fn er_render_svg(entities: &mut Vec<ErEntity>, rels: &Vec<ErRel>) -> String {
     if layered {
         cols = (max_layer + 1) as usize;
         let mut per_col: Vec<usize> = vec![0; cols];
-        let mut idx = 0usize;
-        while idx < n {
+        let layers_u: Vec<usize> = layer.iter().map(|&l| l.max(0) as usize).collect();
+        let mut rel_edges: Vec<(usize, usize)> = Vec::new();
+        for rel in rels.iter() {
+            if rel.from != rel.to {
+                rel_edges.push((rel.from, rel.to));
+            }
+        }
+        for &idx in sg_order_real(n, &layers_u, &rel_edges).iter() {
             let c = layer[idx] as usize;
             col_of[idx] = c;
             row_of[idx] = per_col[c];
             per_col[c] += 1;
-            idx += 1;
         }
         rows = *per_col.iter().max().unwrap_or(&1);
     } else {
@@ -11989,7 +12293,7 @@ pub fn render_sankey(source: &str) -> Result<String, String> {
     svg.push_str("<style>\n");
     svg.push_str(".sk-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:20px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n");
     svg.push_str(".sk-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;fill:#1e1b4b;dominant-baseline:central}\n");
-    svg.push_str(".sk-band-value{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;font-weight:600;fill:#334155;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str(".sk-band-value{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;font-weight:600;fill:#334155;text-anchor:middle;dominant-baseline:central;paint-order:stroke;stroke:#ffffff;stroke-width:3px;stroke-linejoin:round}\n");
     svg.push_str("</style>\n");
     svg.push_str(&format!(
         "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
@@ -12004,7 +12308,10 @@ pub fn render_sankey(source: &str) -> Result<String, String> {
             esc(&title)
         ));
     }
-    // Curved bands first, node bars and labels on top.
+    // Curved bands first, node bars and labels on top. Band values are
+    // collected and drawn after every band so a later band cannot
+    // paint over an earlier band's value.
+    let mut band_values = String::new();
     for link in links.iter() {
         if link.value <= 0.0 {
             continue;
@@ -12038,7 +12345,7 @@ pub fn render_sankey(source: &str) -> Result<String, String> {
             esc(&sk_value(link.value))
         ));
         if h >= 14.0 && x1 - x0 > 90.0 {
-            svg.push_str(&format!(
+            band_values.push_str(&format!(
                 "<text class=\"sk-band-value\" x=\"{}\" y=\"{}\">{}</text>\n",
                 fmt(mid_x),
                 fmt((link.y0 + link.y1) / 2.0 + h / 2.0),
@@ -12046,6 +12353,7 @@ pub fn render_sankey(source: &str) -> Result<String, String> {
             ));
         }
     }
+    svg.push_str(&band_values);
     let mut ni = 0usize;
     while ni < n {
         let node = &nodes[ni];
@@ -14451,7 +14759,7 @@ pub fn render_c4(source: &str) -> Result<String, String> {
     svg.push_str(".c4-desc{font-family:system-ui,-apple-system,'Segoe UI','Noto Sans Bengali',sans-serif;font-size:12px;text-anchor:middle}\n");
     svg.push_str(".c4-boundary{font-family:system-ui,-apple-system,'Segoe UI','Noto Sans Bengali',sans-serif;font-size:13px;font-weight:700;fill:#334155}\n");
     svg.push_str(".c4-boundary-desc{font-family:system-ui,-apple-system,'Segoe UI','Noto Sans Bengali',sans-serif;font-size:11.5px;fill:#64748b}\n");
-    svg.push_str(".c4-rel{font-family:system-ui,-apple-system,'Segoe UI','Noto Sans Bengali',sans-serif;font-size:12px;fill:#1e293b;text-anchor:middle}\n");
+    svg.push_str(".c4-rel{font-family:system-ui,-apple-system,'Segoe UI','Noto Sans Bengali',sans-serif;font-size:12px;fill:#1e293b;text-anchor:middle;paint-order:stroke;stroke:#ffffff;stroke-width:3px;stroke-linejoin:round}\n");
     svg.push_str("</style>\n");
     svg.push_str(&format!(
         "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
@@ -14517,7 +14825,9 @@ pub fn render_c4(source: &str) -> Result<String, String> {
         depth += 1;
     }
 
-    // Relations under the boxes' text but over the panels.
+    // Relations are collected and drawn after the element boxes so a
+    // label can never be painted over (clipped) by a neighbouring box.
+    let mut rel_svg = String::new();
     let mut ri = 0usize;
     while ri < rels.len() {
         let r = rels[ri].clone();
@@ -14528,7 +14838,7 @@ pub fn render_c4(source: &str) -> Result<String, String> {
         let a = (nodes[r.from].x, nodes[r.from].y, nodes[r.from].w, nodes[r.from].h);
         let b = (nodes[r.to].x, nodes[r.to].y, nodes[r.to].w, nodes[r.to].h);
         if r.from == r.to {
-            c4_self_svg(&mut svg, a, &lines, "c4-rel");
+            c4_self_svg(&mut rel_svg, a, &lines, "c4-rel");
         } else {
             // Sideways offset for parallel relations between the same pair.
             let mut total = 0usize;
@@ -14547,7 +14857,7 @@ pub fn render_c4(source: &str) -> Result<String, String> {
                 j += 1;
             }
             let offset = (index as f64 - (total as f64 - 1.0) / 2.0) * 16.0;
-            c4_edge_svg(&mut svg, a, b, &lines, r.bi, offset, "c4-rel");
+            c4_edge_svg(&mut rel_svg, a, b, &lines, r.bi, offset, "c4-rel");
         }
         ri += 1;
     }
@@ -14652,6 +14962,7 @@ pub fn render_c4(source: &str) -> Result<String, String> {
         i += 1;
     }
 
+    svg.push_str(&rel_svg);
     svg.push_str("</svg>\n");
     Ok(svg)
 }
@@ -17467,4 +17778,484 @@ fn ar_render_svg(p: &mut ar_Parser) -> String {
 
     svg.push_str("</svg>\n");
     svg
+}
+
+// ---------- Sugiyama ordering + structural validation (v0.4.0) ----------
+// Cycle reversal + longest-path ranking live in assign_layers/cls_layers.
+// Here: dummy-node expansion for long edges, 8 directional sweeps
+// alternating barycenter and median keys, adjacent-swap local
+// improvement, best ordering kept. Deterministic: Vec order only.
+
+fn sg_expand(
+    layers: &Vec<usize>,
+    edges: &Vec<(usize, usize)>,
+) -> (Vec<usize>, Vec<(usize, usize)>, Vec<Vec<usize>>) {
+    let mut item_layer: Vec<usize> = layers.clone();
+    let mut exp_edges: Vec<(usize, usize)> = Vec::new();
+    let mut dummies: Vec<Vec<usize>> = Vec::new();
+    let mut e = 0usize;
+    while e < edges.len() {
+        let (a, b) = edges[e];
+        let mut chain: Vec<usize> = Vec::new();
+        if a != b && layers[a] != layers[b] {
+            let (lo_node, hi_node, reversed) = if layers[a] < layers[b] {
+                (a, b, false)
+            } else {
+                (b, a, true)
+            };
+            let mut prev = lo_node;
+            let mut l = layers[lo_node] + 1;
+            while l < layers[hi_node] {
+                let dummy = item_layer.len();
+                item_layer.push(l);
+                exp_edges.push((prev, dummy));
+                chain.push(dummy);
+                prev = dummy;
+                l += 1;
+            }
+            exp_edges.push((prev, hi_node));
+            if reversed {
+                chain.reverse();
+            }
+        }
+        dummies.push(chain);
+        e += 1;
+    }
+    (item_layer, exp_edges, dummies)
+}
+
+fn sg_positions(order: &Vec<usize>, layer: &Vec<usize>, max_layer: usize) -> Vec<usize> {
+    let mut pos: Vec<usize> = vec![0; layer.len()];
+    let mut counters: Vec<usize> = vec![0; max_layer + 1];
+    for &idx in order.iter() {
+        pos[idx] = counters[layer[idx]];
+        counters[layer[idx]] += 1;
+    }
+    pos
+}
+
+fn sg_pair_crosses(
+    e1: (usize, usize),
+    e2: (usize, usize),
+    pos: &Vec<usize>,
+    layer: &Vec<usize>,
+) -> bool {
+    let (u1, l1) = if layer[e1.0] < layer[e1.1] {
+        (e1.0, e1.1)
+    } else {
+        (e1.1, e1.0)
+    };
+    let (u2, l2) = if layer[e2.0] < layer[e2.1] {
+        (e2.0, e2.1)
+    } else {
+        (e2.1, e2.0)
+    };
+    layer[u1] == layer[u2]
+        && layer[l1] == layer[l2]
+        && layer[l1] == layer[u1] + 1
+        && u1 != u2
+        && l1 != l2
+        && ((pos[u1] < pos[u2] && pos[l1] > pos[l2])
+            || (pos[u1] > pos[u2] && pos[l1] < pos[l2]))
+}
+
+fn sg_crossings(order: &Vec<usize>, layer: &Vec<usize>, edges: &Vec<(usize, usize)>) -> usize {
+    let mut max_layer = 0usize;
+    for &l in layer.iter() {
+        if l > max_layer {
+            max_layer = l;
+        }
+    }
+    let pos = sg_positions(order, layer, max_layer);
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < edges.len() {
+        let mut j = i + 1;
+        while j < edges.len() {
+            if sg_pair_crosses(edges[i], edges[j], &pos, layer) {
+                count += 1;
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+fn sg_local_crossings(
+    a: usize,
+    b: usize,
+    pos: &Vec<usize>,
+    layer: &Vec<usize>,
+    edges: &Vec<(usize, usize)>,
+) -> usize {
+    let mut count = 0usize;
+    let mut i = 0usize;
+    while i < edges.len() {
+        let (a1, b1) = edges[i];
+        if a1 == a || b1 == a || a1 == b || b1 == b {
+            let mut j = 0usize;
+            while j < edges.len() {
+                if j != i && sg_pair_crosses(edges[i], edges[j], pos, layer) {
+                    count += 1;
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    count / 2
+}
+
+fn sg_minimize(
+    mut order: Vec<usize>,
+    layer: &Vec<usize>,
+    edges: &Vec<(usize, usize)>,
+) -> Vec<usize> {
+    let m = layer.len();
+    if m == 0 {
+        return order;
+    }
+    let mut max_layer = 0usize;
+    for &l in layer.iter() {
+        if l > max_layer {
+            max_layer = l;
+        }
+    }
+    let mut best = order.clone();
+    let mut best_c = sg_crossings(&order, layer, edges);
+    let mut sweep = 0usize;
+    while sweep < 8 {
+        let down = sweep % 2 == 0;
+        let median = (sweep / 2) % 2 == 1;
+        let mut li = 0usize;
+        while li <= max_layer {
+            let l = if down { li } else { max_layer - li };
+            li += 1;
+            if (down && l == 0) || (!down && l == max_layer) {
+                continue;
+            }
+            let pos = sg_positions(&order, layer, max_layer);
+            let mut key: Vec<f64> = vec![0.0; m];
+            let mut idx = 0usize;
+            while idx < m {
+                if layer[idx] == l {
+                    let mut neigh: Vec<f64> = Vec::new();
+                    for &(a, b) in edges.iter() {
+                        if down && b == idx && layer[a] + 1 == l {
+                            neigh.push(pos[a] as f64);
+                        } else if !down && a == idx && layer[b] == l + 1 {
+                            neigh.push(pos[b] as f64);
+                        }
+                    }
+                    if neigh.is_empty() {
+                        key[idx] = pos[idx] as f64;
+                    } else if median {
+                        let mut x = 1usize;
+                        while x < neigh.len() {
+                            let mut y = x;
+                            while y > 0 && neigh[y - 1] > neigh[y] {
+                                neigh.swap(y - 1, y);
+                                y -= 1;
+                            }
+                            x += 1;
+                        }
+                        let mid = neigh.len() / 2;
+                        key[idx] = if neigh.len() % 2 == 1 {
+                            neigh[mid]
+                        } else {
+                            (neigh[mid - 1] + neigh[mid]) / 2.0
+                        };
+                    } else {
+                        let mut sum = 0.0;
+                        for &v in neigh.iter() {
+                            sum += v;
+                        }
+                        key[idx] = sum / neigh.len() as f64;
+                    }
+                }
+                idx += 1;
+            }
+            let mut slots: Vec<usize> = Vec::new();
+            let mut items: Vec<usize> = Vec::new();
+            let mut s = 0usize;
+            while s < order.len() {
+                if layer[order[s]] == l {
+                    slots.push(s);
+                    items.push(order[s]);
+                }
+                s += 1;
+            }
+            let mut x = 1usize;
+            while x < items.len() {
+                let mut y = x;
+                while y > 0 && key[items[y - 1]] > key[items[y]] + 0.001 {
+                    items.swap(y - 1, y);
+                    y -= 1;
+                }
+                x += 1;
+            }
+            let mut s2 = 0usize;
+            while s2 < slots.len() {
+                order[slots[s2]] = items[s2];
+                s2 += 1;
+            }
+        }
+        // Adjacent-swap local improvement within each layer.
+        let mut improved = true;
+        let mut guard = 0usize;
+        while improved && guard < 4 {
+            improved = false;
+            guard += 1;
+            let mut s = 0usize;
+            while s + 1 < order.len() {
+                let (a, b) = (order[s], order[s + 1]);
+                if layer[a] == layer[b] {
+                    let pos = sg_positions(&order, layer, max_layer);
+                    let before = sg_local_crossings(a, b, &pos, layer, edges);
+                    order.swap(s, s + 1);
+                    let pos2 = sg_positions(&order, layer, max_layer);
+                    let after = sg_local_crossings(a, b, &pos2, layer, edges);
+                    if after < before {
+                        improved = true;
+                    } else {
+                        order.swap(s, s + 1);
+                    }
+                }
+                s += 1;
+            }
+        }
+        let c = sg_crossings(&order, layer, edges);
+        if c < best_c {
+            best_c = c;
+            best = order.clone();
+        }
+        if best_c == 0 {
+            break;
+        }
+        sweep += 1;
+    }
+    best
+}
+
+/// Real-node ordering (grouped by layer) after dummy expansion +
+/// crossing minimization. Used by class/state/ER layouts.
+fn sg_order_real(n: usize, layers: &Vec<usize>, edges: &Vec<(usize, usize)>) -> Vec<usize> {
+    let (item_layer, exp_edges, _) = sg_expand(layers, edges);
+    let mut order: Vec<usize> = (0..item_layer.len()).collect();
+    let mut a = 1usize;
+    while a < order.len() {
+        let mut b = a;
+        while b > 0 && item_layer[order[b - 1]] > item_layer[order[b]] {
+            order.swap(b - 1, b);
+            b -= 1;
+        }
+        a += 1;
+    }
+    let order = sg_minimize(order, &item_layer, &exp_edges);
+    let mut real: Vec<usize> = Vec::new();
+    for &idx in order.iter() {
+        if idx < n {
+            real.push(idx);
+        }
+    }
+    real
+}
+
+/// Normalise a flowchart.curve directive value.
+fn normalize_curve(raw: &str) -> String {
+    match raw.to_lowercase().as_str() {
+        "basis" | "cardinal" | "catmullrom" | "monotonex" | "monotoney" | "natural" => {
+            "basis".to_string()
+        }
+        "linear" => "linear".to_string(),
+        "step" => "step".to_string(),
+        "stepbefore" => "stepBefore".to_string(),
+        "stepafter" => "stepAfter".to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Hand-drawn look: handwriting-ish font stack + fixed-seed turbulence
+/// displacement wrapped around the drawing (background excluded).
+fn apply_look(svg: &str) -> String {
+    let mut out = svg.replace(
+        "system-ui,-apple-system,'Segoe UI',sans-serif",
+        "'Comic Sans MS','Segoe Print','Bradley Hand',cursive",
+    );
+    let mut insert_at: Option<usize> = None;
+    for line in out.lines() {
+        let t = line.trim_start();
+        if t.starts_with("<rect ")
+            && !t.contains("class=")
+            && t.contains("fill=\"#")
+            && !t.contains("opacity")
+            && !t.contains("rx=")
+        {
+            if let Some(p) = out.find(line) {
+                insert_at = Some(p + line.len());
+            }
+            break;
+        }
+    }
+    if insert_at.is_none() {
+        if let Some(p) = out.find("</defs>") {
+            insert_at = Some(p + "</defs>".len());
+        } else if let Some(p) = out.find("</style>") {
+            insert_at = Some(p + "</style>".len());
+        }
+    }
+    if let Some(at) = insert_at {
+        let open = "\n<defs><filter id=\"rm-hand\" x=\"-5%\" y=\"-5%\" width=\"110%\" height=\"110%\"><feTurbulence type=\"fractalNoise\" baseFrequency=\"0.02\" numOctaves=\"2\" seed=\"7\" result=\"n\"/><feDisplacementMap in=\"SourceGraphic\" in2=\"n\" scale=\"2.2\"/></filter></defs><g filter=\"url(#rm-hand)\">";
+        out.insert_str(at, open);
+        if let Some(end) = out.rfind("</svg>") {
+            out.insert_str(end, "</g>\n");
+        }
+    }
+    out
+}
+
+/// Structural --check validation with line:col: unknown header,
+/// unbalanced quotes/brackets, dangling edge operators. The caller
+/// still runs the full parse+render afterwards.
+fn validate_source(source: &str) -> Result<(), String> {
+    let known = [
+        "flowchart", "graph", "sequenceDiagram", "classDiagram", "stateDiagram",
+        "stateDiagram-v2", "erDiagram", "pie", "gantt", "gitGraph", "mindmap",
+        "timeline", "journey", "userJourney", "quadrantChart", "xychart-beta",
+        "xychart", "sankey-beta", "sankey", "kanban", "block-beta", "block",
+        "C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment",
+        "requirementDiagram", "packet-beta", "packet", "architecture-beta",
+        "architecture",
+    ];
+    let mut header = String::new();
+    let mut header_line = 1usize;
+    let mut in_frontmatter = false;
+    let mut seen_any = false;
+    let mut ln = 0usize;
+    for line in source.lines() {
+        ln += 1;
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        if !seen_any && t == "---" {
+            in_frontmatter = true;
+            seen_any = true;
+            continue;
+        }
+        if in_frontmatter {
+            if t == "---" {
+                in_frontmatter = false;
+            }
+            continue;
+        }
+        header = t
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(':')
+            .to_string();
+        header_line = ln;
+        break;
+    }
+    if header.is_empty() {
+        return Err("1:1: empty input: expected a Mermaid diagram".to_string());
+    }
+    if !known.contains(&header.as_str()) {
+        return Err(format!(
+            "{}:1: unsupported diagram type '{}'",
+            header_line, header
+        ));
+    }
+    let check_braces = header != "erDiagram";
+    let mut stack: Vec<(char, usize, usize)> = Vec::new();
+    let mut in_frontmatter = false;
+    let mut seen_any = false;
+    let mut ln = 0usize;
+    for line in source.lines() {
+        ln += 1;
+        let t = line.trim();
+        if !seen_any && t == "---" {
+            in_frontmatter = true;
+            seen_any = true;
+            continue;
+        }
+        if in_frontmatter {
+            if t == "---" {
+                in_frontmatter = false;
+            }
+            continue;
+        }
+        if !t.is_empty() {
+            seen_any = true;
+        }
+        if t.starts_with("%%") {
+            continue;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        let mut in_quote = false;
+        let mut quote_col = 0usize;
+        let mut ci = 0usize;
+        while ci < chars.len() {
+            let c = chars[ci];
+            if c == '"' {
+                if !in_quote {
+                    quote_col = ci + 1;
+                }
+                in_quote = !in_quote;
+                ci += 1;
+                continue;
+            }
+            if !in_quote {
+                match c {
+                    '[' | '(' => stack.push((c, ln, ci + 1)),
+                    '{' => {
+                        if check_braces {
+                            stack.push((c, ln, ci + 1));
+                        }
+                    }
+                    ']' | ')' | '}' => {
+                        let want = match c {
+                            ']' => '[',
+                            ')' => '(',
+                            _ => '{',
+                        };
+                        if c == '}' && !check_braces {
+                            ci += 1;
+                            continue;
+                        }
+                        match stack.last() {
+                            Some(&(open, _, _)) if open == want => {
+                                stack.pop();
+                            }
+                            _ => {
+                                return Err(format!("{}:{}: unmatched '{}'", ln, ci + 1, c));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            ci += 1;
+        }
+        if in_quote {
+            return Err(format!("{}:{}: unterminated quoted string", ln, quote_col));
+        }
+        if header == "flowchart" || header == "graph" || header.starts_with("block") {
+            for op in ["-->", "-.->", "==>", "---", "--x", "--o", "--"] {
+                if t.ends_with(op) && t.len() > op.len() {
+                    let col = line.rfind(op).unwrap_or(0) + 1;
+                    return Err(format!(
+                        "{}:{}: edge operator '{}' has no target node",
+                        ln, col, op
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(&(open, l, c)) = stack.first() {
+        return Err(format!("{}:{}: unclosed '{}'", l, c, open));
+    }
+    Ok(())
 }

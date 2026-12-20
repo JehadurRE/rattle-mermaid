@@ -7,7 +7,7 @@ dependencies, no browser, no Node, no JavaScript runtime.
 One small native binary reads a `.mmd` file (or stdin) and writes SVG to
 stdout (or a file). The whole renderer — parsers, layout engines, and SVG
 emitters for **twenty diagram types** — is a single Rattle source file:
-[`src/main.rt`](src/main.rt). Current version: **0.4.0** (v0.3.0 is the latest published release; v0.4.0 pending JR verification).
+[`src/main.rt`](src/main.rt). Current version: **0.4.0** (v0.3.0 is the latest published release; v0.4.0 release pending JR verification).
 
 ![Flowchart rendered by rattle-mermaid](examples/basic.svg)
 
@@ -23,8 +23,9 @@ It is also a real-world Rattle program: written in Rattle's Rust dialect
 (`#![dialect(Rust)]`), compiled with the community `rattleup` prebuilt
 toolchain, and dogfooded on its own examples and golden tests. A `--proved`
 build of v0.3.0 was verified by JR on 20 Dec 2026 (exit 0, zero proof
-errors, memory-safety verdict generated); default/release builds are
-unproved.
+errors, memory-safety verdict generated), and a `--proved` build of
+v0.4.0 (18,261 lines) ran clean on 21 Dec 2026 (exit 0, 4m05s,
+1,637,944-byte binary); default/release builds are unproved.
 
 ## Gallery — every supported diagram type
 
@@ -143,7 +144,7 @@ cat diagram.mmd | rattle-mermaid -o diagram.svg
 rattle-mermaid --help
 rattle-mermaid --version
 rattle-mermaid --theme github-dark diagram.mmd > diagram-dark.svg
-rattle-mermaid --check diagram.mmd          # CI lint, <1 ms
+rattle-mermaid --check diagram.mmd          # CI lint (validate only)
 rattle-mermaid --markdown README.md --out-dir diagrams/
 ```
 
@@ -155,7 +156,6 @@ rattle-mermaid --markdown README.md --out-dir diagrams/
   (3-line `FROM scratch` Dockerfile packaging the static binary as
   `./rattle-mermaid`), then
   `docker run --rm -i rattle-mermaid < diagram.mmd > diagram.svg`.
-```
 
 | Flag | Meaning |
 |---|---|
@@ -306,13 +306,19 @@ AGENTS.md                    notes for coding agents
 
 - Twenty diagram types; radar/treemap not yet (see matrix); unsupported
   types are rejected with a clear error and non-zero exit.
-- Layouts are Sugiyama-style layered layouts (cycle reversal, longest-path
-  ranks, 8 barycenter sweeps) for flowchart/class/state/ER, not Mermaid's
-  exact dagre output; very dense diagrams may still cross more edges.
+- Layouts are Sugiyama layered layouts: cycle reversal, longest-path
+  ranks, dummy nodes routing long edges through intermediate layers,
+  barycenter + median crossing minimization with adjacent swaps (8
+  sweeps, best ordering kept), and median-alignment coordinate
+  assignment with edge-label collision avoidance. Flowchart gets the
+  full pipeline; class/state/ER share the ordering stage. Not
+  Mermaid's exact dagre output; crossing minimization is heuristic, so
+  very dense diagrams may still cross more edges than dagre.
 - Themes recolor the built-in palette; user classDef/style colours are
   honoured as written.
-- Default/release builds are unproved; a `--proved` build of v0.3.0 was
-  verified by JR on 20 Dec 2026 (exit 0, zero proof errors).
+- Default/release builds are unproved; `--proved` builds of v0.3.0
+  (JR, 20 Dec 2026) and v0.4.0 (21 Dec 2026) both exited 0 with zero
+  proof errors.
 
 ## License
 

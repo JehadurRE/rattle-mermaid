@@ -13,19 +13,19 @@
 <rect x="0" y="0" width="576" height="184" fill="#ffffff"/>
 <line class="edge" x1="100" y1="92" x2="164" y2="92" marker-end="url(#arrow)"/>
 <line class="edge" x1="240" y1="92" x2="304" y2="48" marker-end="url(#arrow)"/>
-<path class="edge" d="M 383.8 42.4 Q 424.3 52.1 447.8 86.4" marker-end="url(#arrow)"/>
+<path class="edge" d="M 380 41.2 Q 412 26.2 444 41.2" marker-end="url(#arrow)"/>
 <line class="edge" stroke-dasharray="6 4" x1="240" y1="92" x2="304" y2="136" marker-end="url(#arrow)"/>
+<path class="edge-thick" d="M 380 54.8 Q 412 69.8 444 54.8" marker-end="url(#arrow)"/>
 <rect class="edge-label-bg" x="247" y="105" width="50" height="18" rx="4"/>
 <text class="edge-label" x="272" y="114">errors</text>
-<path class="edge-thick" d="M 376.2 53.6 Q 399.7 87.9 440.2 97.6" marker-end="url(#arrow)"/>
 <rect class="node-shape" x="24" y="68" width="76" height="48" rx="12"/>
 <text class="node-label" x="62" y="92">Source</text>
 <rect class="node-shape" x="164" y="68" width="76" height="48" rx="4"/>
 <text class="node-label" x="202" y="92">Parse</text>
 <rect class="node-shape" x="304" y="24" width="76" height="48" rx="4"/>
 <text class="node-label" x="342" y="48">Layout</text>
-<rect class="node-shape" x="444" y="68" width="108" height="48" rx="4"/>
-<text class="node-label" x="498" y="92">Render SVG</text>
+<rect class="node-shape" x="444" y="24" width="108" height="48" rx="4"/>
+<text class="node-label" x="498" y="48">Render SVG</text>
 <polygon class="node-shape" points="304,112 380,112 366,136 380,160 304,160"/>
 <text class="node-label" x="342" y="136">Log</text>
 </svg>

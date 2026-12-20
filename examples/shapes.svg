@@ -13,20 +13,20 @@
 <rect x="0" y="0" width="285.8" height="620" fill="#ffffff"/>
 <line class="edge" x1="142.9" y1="72" x2="142.9" y2="136" marker-end="url(#arrow)"/>
 <line class="edge" x1="142.9" y1="184" x2="142.9" y2="248" marker-end="url(#arrow)"/>
-<line class="edge" x1="142.9" y1="320" x2="84.9" y2="398" marker-end="url(#arrow)"/>
-<line class="edge" x1="142.9" y1="320" x2="204.9" y2="384" marker-end="url(#arrow)"/>
-<line class="edge" x1="84.9" y1="446" x2="62" y2="536" marker-end="url(#arrow)"/>
-<line class="edge" x1="204.9" y1="460" x2="200.9" y2="524" marker-end="url(#arrow)"/>
+<line class="edge" x1="142.9" y1="320" x2="102.4" y2="398" marker-end="url(#arrow)"/>
+<line class="edge" x1="142.9" y1="320" x2="222.4" y2="384" marker-end="url(#arrow)"/>
+<line class="edge" x1="102.4" y1="446" x2="62" y2="536" marker-end="url(#arrow)"/>
+<line class="edge" x1="222.4" y1="460" x2="200.9" y2="524" marker-end="url(#arrow)"/>
 <rect class="node-shape" x="92.9" y="24" width="100" height="48" rx="4"/>
 <text class="node-label" x="142.9" y="48">Rectangle</text>
 <rect class="node-shape" x="100.9" y="136" width="84" height="48" rx="12"/>
 <text class="node-label" x="142.9" y="160">Rounded</text>
 <polygon class="node-shape" points="142.9,248 203.8,284 142.9,320 82,284"/>
 <text class="node-label" x="142.9" y="284">Diamond</text>
-<rect class="node-shape" x="42.9" y="398" width="84" height="48" rx="24"/>
-<text class="node-label" x="84.9" y="422">Stadium</text>
-<circle class="node-shape" cx="204.9" cy="422" r="38"/>
-<text class="node-label" x="204.9" y="422">Circle</text>
+<rect class="node-shape" x="60.4" y="398" width="84" height="48" rx="24"/>
+<text class="node-label" x="102.4" y="422">Stadium</text>
+<circle class="node-shape" cx="222.4" cy="422" r="38"/>
+<text class="node-label" x="222.4" y="422">Circle</text>
 <polygon class="node-shape" points="24,536 100,536 86,560 100,584 24,584"/>
 <text class="node-label" x="62" y="560">Flag</text>
 <polygon class="node-shape" points="158,524 243.8,524 261.8,560 243.8,596 158,596 140,560"/>

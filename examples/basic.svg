@@ -12,22 +12,22 @@
 <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="#64748b" stroke-width="1.8"/></marker><marker id="circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.6" fill="#ffffff" stroke="#64748b" stroke-width="1.6"/></marker></defs>
 <rect x="0" y="0" width="311" height="456" fill="#ffffff"/>
 <line class="edge" x1="125.5" y1="72" x2="125.5" y2="136" marker-end="url(#arrow)"/>
-<line class="edge" x1="125.5" y1="208" x2="67.5" y2="272" marker-end="url(#arrow)"/>
-<rect class="edge-label-bg" x="82" y="231" width="29" height="18" rx="4"/>
-<text class="edge-label" x="96.5" y="240">Yes</text>
-<path class="edge" d="M 130.3 203.3 Q 172.1 224.9 192.3 267.3" marker-end="url(#arrow)"/>
-<rect class="edge-label-bg" x="166.5" y="210.6" width="22" height="18" rx="4"/>
-<text class="edge-label" x="177.5" y="219.6">No</text>
-<path class="edge" d="M 225.5 296 L 267 296 L 267 172 L 227 172" marker-end="url(#arrow)"/>
-<line class="edge" x1="67.5" y1="320" x2="125.5" y2="384" marker-end="url(#arrow)"/>
+<line class="edge" x1="125.5" y1="208" x2="69" y2="272" marker-end="url(#arrow)"/>
+<path class="edge" d="M 130.3 203.2 Q 172.7 224.7 193.8 267.2" marker-end="url(#arrow)"/>
+<path class="edge" d="M 227 296 L 267 296 L 267 172 L 227 172" marker-end="url(#arrow)"/>
+<line class="edge" x1="69" y1="320" x2="69" y2="384" marker-end="url(#arrow)"/>
+<rect class="edge-label-bg" x="82.8" y="231" width="29" height="18" rx="4"/>
+<text class="edge-label" x="97.2" y="240">Yes</text>
+<rect class="edge-label-bg" x="167" y="210.4" width="22" height="18" rx="4"/>
+<text class="edge-label" x="178" y="219.4">No</text>
 <rect class="node-shape" x="87.5" y="24" width="76" height="48" rx="4"/>
 <text class="node-label" x="125.5" y="48">Start</text>
 <polygon class="node-shape" points="125.5,136 227,172 125.5,208 24,172"/>
 <text class="node-label" x="125.5" y="172">Is it working?</text>
-<rect class="node-shape" x="25.5" y="272" width="84" height="48" rx="4"/>
-<text class="node-label" x="67.5" y="296">Ship it</text>
-<rect class="node-shape" x="149.5" y="272" width="76" height="48" rx="4"/>
-<text class="node-label" x="187.5" y="296">Debug</text>
-<rect class="node-shape" x="87.5" y="384" width="76" height="48" rx="24"/>
-<text class="node-label" x="125.5" y="408">Done</text>
+<rect class="node-shape" x="27" y="272" width="84" height="48" rx="4"/>
+<text class="node-label" x="69" y="296">Ship it</text>
+<rect class="node-shape" x="151" y="272" width="76" height="48" rx="4"/>
+<text class="node-label" x="189" y="296">Debug</text>
+<rect class="node-shape" x="31" y="384" width="76" height="48" rx="24"/>
+<text class="node-label" x="69" y="408">Done</text>
 </svg>

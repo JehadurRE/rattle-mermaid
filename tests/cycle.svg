@@ -14,9 +14,9 @@
 <line class="edge" x1="79.1" y1="72" x2="79.1" y2="136" marker-end="url(#arrow)"/>
 <path class="edge" d="M 85.8 184 Q 100.8 216 85.8 248" marker-end="url(#arrow)"/>
 <path class="edge" d="M 134.2 284 L 174.2 284 L 174.2 160 L 117.1 160" marker-end="url(#arrow)"/>
+<line class="edge" x1="79.1" y1="320" x2="79.1" y2="384" marker-end="url(#arrow)"/>
 <rect class="edge-label-bg" x="159.7" y="213" width="29" height="18" rx="4"/>
 <text class="edge-label" x="174.2" y="222">yes</text>
-<line class="edge" x1="79.1" y1="320" x2="79.1" y2="384" marker-end="url(#arrow)"/>
 <rect class="edge-label-bg" x="68.1" y="343" width="22" height="18" rx="4"/>
 <text class="edge-label" x="79.1" y="352">no</text>
 <rect class="node-shape" x="41.1" y="24" width="76" height="48" rx="4"/>

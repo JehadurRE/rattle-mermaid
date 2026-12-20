@@ -11,10 +11,13 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (20 types: flowchart, sequence,
   for f in tests/*.mmd examples/*.mmd; do ./build/rattle-mermaid "$f" -o "${f%.mmd}.svg"; done
   then review the diff before committing.
 - Never claim proved/verified builds unless a proved build actually ran.
-  Default/release builds are unproved. Current version: 0.4.0 (proved build verified for v0.3.0 only; v0.4.0 pending JR). A --proved
+  Default/release builds are unproved. Current version: 0.4.0. A --proved
   build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
   19.63 s, 2.56 GiB peak RSS, 994,224-byte binary, main.verdict
-  generated, on the 9,097-line 10-diagram codebase).
+  generated, on the 9,097-line 10-diagram codebase). A --proved build
+  of v0.4.0 ran 21 Dec 2026 (exit 0, 4m05s wall on a memory-short
+  6 GiB VM, 1,637,944-byte binary, 18,261-line 20-diagram codebase);
+  JR still verifies before any tag/release.
 - Benchmarks in README must be measured, never estimated. Say "not measured"
   when something was not measured.
 
@@ -32,7 +35,15 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (20 types: flowchart, sequence,
 ## Layout of the code (src/main.rt)
 - CLI parsing in `main`, then `parse` (statements -> Diagram),
   `parse_node` / `parse_edge` / `parse_chain2`, `layout`
-  (longest-path layers), `render` (SVG string), `edge_points`.
+  (Sugiyama: cycle reversal + longest-path layers in `assign_layers`,
+  dummy-node expansion `sg_expand`, barycenter/median + adjacent-swap
+  crossing minimization `sg_minimize`, median-alignment coordinates;
+  dummy centres become `Edge.waypoints`), `render` (SVG string,
+  `curve` from init directive), `edge_points`, `edge_path`.
+  `sg_order_real` shares the ordering stage with class (`cls_grid`
+  order param), state and ER. `validate_source` backs `--check`
+  structural errors (line:col). `apply_theme` recolors palettes,
+  themeVariables (over theme too) and the handDrawn look.
 - Unsupported Mermaid features should be accepted-and-ignored where safe
   (directives) or documented in README "Honest limits" / compatibility
   matrix. Unsupported diagram types are rejected with a clear error.

@@ -7,7 +7,7 @@ dependencies, no browser, no Node, no JavaScript runtime.
 One small native binary reads a `.mmd` file (or stdin) and writes SVG to
 stdout (or a file). The whole renderer — parsers, layout engines, and SVG
 emitters for **twenty diagram types** — is a single Rattle source file:
-[`src/main.rt`](src/main.rt). Current version: **0.4.0** (v0.3.0 is the latest published release; v0.4.0 release pending JR verification).
+[`src/main.rt`](src/main.rt). Current version: **0.4.0** (latest published release).
 
 ![Flowchart rendered by rattle-mermaid](examples/basic.svg)
 
@@ -24,8 +24,9 @@ It is also a real-world Rattle program: written in Rattle's Rust dialect
 toolchain, and dogfooded on its own examples and golden tests. A `--proved`
 build of v0.3.0 was verified by JR on 20 Dec 2026 (exit 0, zero proof
 errors, memory-safety verdict generated), and a `--proved` build of
-v0.4.0 (18,261 lines) ran clean on 21 Dec 2026 (exit 0, 4m05s,
-1,637,944-byte binary); default/release builds are unproved.
+v0.4.0 (18,276 lines) was verified by JR on 21 Dec 2026 (exit 0, zero
+proof errors, 36.0 s, 3.48 GiB peak RSS, 1,642,040-byte binary);
+default/release builds are unproved.
 
 ## Gallery — every supported diagram type
 
@@ -84,11 +85,11 @@ More flowchart examples: [pipeline](examples/pipeline.svg) ·
 |  | Original mermaid-cli | rattle-mermaid |
 |---|---|---|
 | Runtime | Node.js + Puppeteer + headless Chromium | One static native binary |
-| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 1,916,328 bytes (1.91 MB) default / 2,788,568 bytes (2.79 MB) release / 1,587,600 bytes (1.58 MB) `--proved` static-pie binary, zero dynamic deps (v0.4.0, JR-verified 21 Dec 2026) |
+| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 1,975,072 bytes (1.98 MB) default / 2,879,584 bytes (2.88 MB) release / 1,642,040 bytes (1.64 MB) `--proved` static-pie binary, zero dynamic deps (v0.4.0, JR-verified 21 Dec 2026) |
 | Cold start, basic chart | 1,152.9 ms median of 8 (mermaid-cli 12.2.0, JR-verified 21 Dec 2026) | 0.38 ms median of 8 (~3,034× faster) |
 | 221-node chart | 1,892.5 ms median of 8 (JR-verified 21 Dec 2026) | 2.93 ms median of 8 (~646× faster) |
 | Output | SVG from a browser DOM | Deterministic, byte-identical SVG, golden-test friendly |
-| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.4.0 (JR, 21 Dec 2026, exit 0, zero proof errors on 17,470 lines, 33.2 s, 3.33 GiB RSS) |
+| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.4.0 (JR, 21 Dec 2026, exit 0, zero proof errors on 18,276 lines, 36.0 s, 3.48 GiB RSS) |
 | Diagram coverage | Full Mermaid | **20 types** (see matrix) |
 | Themes | CSS injection into Chromium | Built-in `--theme default/dark/forest/neutral/github-light/github-dark`, `--transparent`, `%%{init}%%` theme/themeVariables/curve/look |
 | Markdown batch | Boots Chromium per diagram | `--markdown file.md --out-dir out` renders every fence in one pass (4 diagrams in 0.82 ms, JR-verified) |
@@ -107,8 +108,10 @@ stale screenshots.
 
 Grab the static x86-64 Linux binary from
 [GitHub Releases](https://github.com/JehadurRE/rattle-mermaid/releases)
-(v0.3.0 is the latest published release; v0.4.0 adds ten more types,
-themes, --check and --markdown batch), verify it against `SHA256SUMS.txt`, then:
+(v0.4.0 is the latest published release: 20 diagram types, themes,
+--check and --markdown batch; the attached binary is the `--release`
+build — the `--proved` build was verified separately, see Benchmarks),
+verify it against `SHA256SUMS.txt`, then:
 
 ```bash
 chmod +x rattle-mermaid-*-x86_64-linux
@@ -239,20 +242,20 @@ diagram type; slicing happens only at ASCII delimiters.
 ## Benchmarks (measured)
 
 All v0.4.0 numbers below were measured and verified by JR on
-21 Dec 2026, on the 17,470-line, 20-diagram codebase, with the rattleup
+21 Dec 2026, on the 18,276-line, 20-diagram codebase (commit `4613cf2`), with the rattleup
 prebuilt toolchain.
 
 Builds:
 
 | Build | Wall time | Peak RSS | Binary | Format |
 |---|---|---|---|---|
-| Default | 0.163 s | 140 MiB | 1,916,328 bytes (1.91 MB) | static-pie |
-| `--release` | 1.757 s | 637 MiB | 2,788,568 bytes (2.79 MB) | static-pie |
-| `--proved` | 33.2 s | 3.33 GiB | 1,587,600 bytes (1.58 MB) | static-pie |
+| Default | 0.162 s | 143 MiB | 1,975,072 bytes (1.98 MB) | static-pie |
+| `--release` | 1.899 s | 639 MiB | 2,879,584 bytes (2.88 MB) | static-pie |
+| `--proved` | 36.0 s | 3.48 GiB | 1,642,040 bytes (1.64 MB) | static-pie |
 
 The proved build exited 0 with zero proof errors and generated
 `main.verdict` — Rattle verified memory safety of the whole v0.4.0
-renderer (17,470 lines).
+renderer (18,276 lines).
 
 Cold start vs mermaid-cli 12.2.0 (median of 8 runs):
 
@@ -292,7 +295,7 @@ classDef/nested subgraph, pie percentages, UTF-8, markers).
 ## Project layout
 
 ```
-src/main.rt                  the whole renderer, 100% Rattle (17,470 lines)
+src/main.rt                  the whole renderer, 100% Rattle (18,276 lines)
 Dockerfile                   FROM scratch image packaging the static binary
 examples/*.mmd, *.svg        example inputs and their rendered output
 tests/*.mmd, *.svg           golden fixtures (all diagram types)

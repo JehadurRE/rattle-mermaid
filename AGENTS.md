@@ -15,9 +15,11 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (20 types: flowchart, sequence,
   build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
   19.63 s, 2.56 GiB peak RSS, 994,224-byte binary, main.verdict
   generated, on the 9,097-line 10-diagram codebase). A --proved build
-  of v0.4.0 ran 21 Dec 2026 (exit 0, 4m05s wall on a memory-short
-  6 GiB VM, 1,637,944-byte binary, 18,261-line 20-diagram codebase);
-  JR still verifies before any tag/release.
+  of v0.4.0 was verified by JR 21 Dec 2026 on commit 4613cf2 (exit 0,
+  zero proof errors, 36.0 s, 3.48 GiB peak RSS, 1,642,040-byte binary,
+  18,276-line 20-diagram codebase; 95 tests ok). v0.4.0 is the latest
+  published release; its attached binary is the --release build
+  (2,879,584 bytes), not the proved build.
 - Benchmarks in README must be measured, never estimated. Say "not measured"
   when something was not measured.
 

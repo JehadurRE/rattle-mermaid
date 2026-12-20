@@ -40,11 +40,11 @@ done
 echo 'flowchart LR
     A --> B' | ./build/rattle-mermaid | grep -q '<svg' && echo "ok   stdin"
 ./build/rattle-mermaid --help | grep -q 'USAGE' && echo "ok   --help"
-./build/rattle-mermaid --version | grep -q '0.3.0' && echo "ok   --version"
+./build/rattle-mermaid --version | grep -q '0.4.0' && echo "ok   --version"
 
 # Regression: unsupported diagram types are rejected, non-zero, clear stderr
-if printf 'quadrantChart\n    title Reach\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
-    echo "FAIL quadrantChart accepted"
+if printf 'notARealDiagram\n    title Reach\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
+    echo "FAIL unknown type accepted"
     fail=1
 elif grep -q 'unsupported diagram type' /tmp/rm-err.txt; then
     echo "ok   unsupported type rejected"
@@ -52,12 +52,12 @@ else
     echo "FAIL unsupported error message unclear"
     fail=1
 fi
-for kind in sequenceDiagram classDiagram stateDiagram-v2 erDiagram pie gantt gitGraph mindmap timeline; do
+for kind in sequenceDiagram classDiagram stateDiagram-v2 erDiagram pie gantt gitGraph mindmap timeline journey quadrantChart xychart-beta sankey-beta kanban block-beta C4Context requirementDiagram packet-beta architecture-beta; do
     if printf '%s\n' "$kind" | ./build/rattle-mermaid > /dev/null 2>&1; then
         : # header-only may render or error; dispatch must not say unsupported
     fi
 done
-echo "ok   v0.3.0 diagram types dispatched"
+echo "ok   v0.4.0 diagram types dispatched"
 grep -q 'fee2e2' tests/styled.svg && echo "ok   classDef fill"
 grep -q 'Outer System' tests/styled.svg && grep -q 'Inner Core' tests/styled.svg && echo "ok   nested subgraph"
 grep -q '77.2%' tests/pie.svg && echo "ok   pie percent"
@@ -166,6 +166,78 @@ utf8_check timeline 'timeline
     section শুরু
     ২০২৬ : গ্রাহক অর্ডার দেয়
 ' ইতিহাস 'গ্রাহক অর্ডার দেয়'
+
+# v0.4.0: Bangla in every new type
+utf8_check journey 'journey
+    title আমার দিন
+    section কাজ
+      চা বানানো: 5: আমি
+' আমার চা
+utf8_check quadrant 'quadrantChart
+    title প্রচারণা
+    x-axis কম --> বেশি
+    y-axis কম --> বেশি
+    ক্যাম্পেইন: [0.3, 0.6]
+' প্রচারণা ক্যাম্পেইন
+utf8_check xychart 'xychart-beta
+    title "বিক্রি"
+    x-axis [জানু, ফেব্রু]
+    bar [10, 20]
+' বিক্রি জানু
+utf8_check sankey 'sankey-beta
+সৌর,বাড়ি,10
+বাড়ি,আলো,4
+' সৌর বাড়ি আলো
+utf8_check kanban 'kanban
+  todo[কাজ বাকি]
+    id1[নকশা তৈরি]
+' 'কাজ বাকি' 'নকশা তৈরি'
+utf8_check block 'block-beta
+  columns 2
+  a["শুরু"] b["শেষ"]
+  a --> b
+' শুরু শেষ
+utf8_check c4 'C4Context
+    title ব্যাংক ব্যবস্থা
+    Person(গ্রাহক, "গ্রাহক", "ব্যাংকের গ্রাহক")
+    System(ব্যাংক, "ব্যাংক", "হিসাব দেখায়")
+    Rel(গ্রাহক, ব্যাংক, "ব্যবহার করে")
+' গ্রাহক ব্যাংক
+utf8_check requirement 'requirementDiagram
+    requirement পরীক্ষা {
+      id: 1
+      text: বাংলা পাঠ্য
+      risk: high
+      verifymethod: test
+    }
+' পরীক্ষা 'বাংলা পাঠ্য'
+utf8_check packet 'packet-beta
+title টিসিপি প্যাকেট
+0-15: "উৎস পোর্ট"
+16-31: "গন্তব্য"
+' টিসিপি 'উৎস পোর্ট'
+utf8_check architecture 'architecture-beta
+    group api(cloud)[এপিআই]
+    service db(database)[ডেটাবেস] in api
+    service server(server)[সার্ভার] in api
+    db:L -- R:server
+' ডেটাবেস সার্ভার
+
+# v0.4.0 CLI: themes, transparent, init directive, --check, --markdown
+printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --theme github-dark | grep -q '0d1117' && echo "ok   theme github-dark"
+printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --theme dark | grep -q '1f2430' && echo "ok   theme dark"
+printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --theme forest | grep -q '2e7d32' && echo "ok   theme forest"
+printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --transparent | grep -qv 'fill="#ffffff"' && echo "ok   transparent"
+printf '%%%%{init: {theme: dark, flowchart: {curve: basis}, look: handDrawn}}%%%%\nflowchart LR\n A --> B\n' | ./build/rattle-mermaid | grep -q '1f2430' && echo "ok   init directive theme"
+printf 'flowchart LR\n A --> B\n' | ./build/rattle-mermaid --check && echo "ok   --check valid"
+if printf 'notARealDiagram\n' | ./build/rattle-mermaid --check 2>/tmp/rm-err.txt; then
+    echo "FAIL --check invalid accepted"; fail=1
+elif grep -q 'error: 1:1:' /tmp/rm-err.txt; then echo "ok   --check line:col"; else
+    echo "FAIL --check error format"; fail=1; fi
+md=$(mktemp -d)
+printf '# Doc\n\n```mermaid\nflowchart LR\n A --> B\n```\n\ntext\n\n```mermaid\npie\n "ক" : 1\n "খ" : 2\n```\n' > "$md/doc.md"
+./build/rattle-mermaid --markdown "$md/doc.md" --out-dir "$md/out" > /dev/null && test -f "$md/out/diagram-1.svg" && test -f "$md/out/diagram-2.svg" && echo "ok   --markdown batch"
+rm -rf "$md"
 
 # Benchmark fixture renders
 ./build/rattle-mermaid benchmarks/big221.mmd | grep -q '<svg' && echo "ok   big221 benchmark fixture"

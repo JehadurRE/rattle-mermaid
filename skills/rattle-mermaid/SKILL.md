@@ -6,7 +6,7 @@ description: Render Mermaid diagrams (.mmd) — flowchart, sequence, class, stat
 # rattle-mermaid
 
 Convert Mermaid diagram source to a clean, responsive, self-contained SVG
-using a single small native binary (rattle-mermaid 0.3.0). No Chromium, no
+using a single small native binary (rattle-mermaid 0.4.0). No Chromium, no
 Node, ~1 ms per render. Non-ASCII labels (e.g. Bangla, accented Latin) are
 supported.
 

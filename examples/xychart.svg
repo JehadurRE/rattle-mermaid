@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 734 555" width="100%" height="100%" role="img">
+<style>
+.xy-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:17px;font-weight:700;fill:#1e1b4b;text-anchor:middle}
+.xy-axis-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#334155;text-anchor:middle}
+.xy-tick{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;fill:#64748b;text-anchor:end}
+.xy-cat{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle}
+.xy-value{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11px;font-weight:600;fill:#1e293b;text-anchor:middle;paint-order:stroke;stroke:#ffffff;stroke-width:3px}
+.xy-legend{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#334155}
+</style>
+<rect x="0" y="0" width="734" height="555" fill="#ffffff"/>
+<text class="xy-title" x="367" y="32">Sales Revenue</text>
+<rect x="98" y="52" width="16" height="12" rx="2" fill="#4f46e5"/>
+<text class="xy-legend" x="120" y="62.5">Bar</text>
+<line x1="173.6" y1="58" x2="189.6" y2="58" stroke="#db2777" stroke-width="2.6"/>
+<circle cx="181.6" cy="58" r="3.6" fill="#db2777" stroke="#ffffff" stroke-width="1.4"/>
+<text class="xy-legend" x="195.6" y="62.5">Line</text>
+<line x1="98" y1="510" x2="698" y2="510" stroke="#e2e8f0" stroke-width="1"/>
+<text class="xy-tick" x="88" y="514">4,000</text>
+<line x1="98" y1="426" x2="698" y2="426" stroke="#e2e8f0" stroke-width="1"/>
+<text class="xy-tick" x="88" y="430">5,400</text>
+<line x1="98" y1="342" x2="698" y2="342" stroke="#e2e8f0" stroke-width="1"/>
+<text class="xy-tick" x="88" y="346">6,800</text>
+<line x1="98" y1="258" x2="698" y2="258" stroke="#e2e8f0" stroke-width="1"/>
+<text class="xy-tick" x="88" y="262">8,200</text>
+<line x1="98" y1="174" x2="698" y2="174" stroke="#e2e8f0" stroke-width="1"/>
+<text class="xy-tick" x="88" y="178">9,600</text>
+<line x1="98" y1="90" x2="698" y2="90" stroke="#e2e8f0" stroke-width="1"/>
+<text class="xy-tick" x="88" y="94">11,000</text>
+<line x1="98" y1="90" x2="98" y2="510" stroke="#64748b" stroke-width="1.6"/>
+<line x1="98" y1="510" x2="698" y2="510" stroke="#64748b" stroke-width="1.6"/>
+<rect x="116" y="450" width="64" height="60" rx="2" fill="#4f46e5" opacity="0.88"/>
+<text class="xy-value" x="148" y="444">5,000</text>
+<rect x="216" y="390" width="64" height="120" rx="2" fill="#4f46e5" opacity="0.88"/>
+<text class="xy-value" x="248" y="384">6,000</text>
+<rect x="316" y="300" width="64" height="210" rx="2" fill="#4f46e5" opacity="0.88"/>
+<text class="xy-value" x="348" y="294">7,500</text>
+<rect x="416" y="258" width="64" height="252" rx="2" fill="#4f46e5" opacity="0.88"/>
+<text class="xy-value" x="448" y="252">8,200</text>
+<rect x="516" y="180" width="64" height="330" rx="2" fill="#4f46e5" opacity="0.88"/>
+<text class="xy-value" x="548" y="174">9,500</text>
+<rect x="616" y="120" width="64" height="390" rx="2" fill="#4f46e5" opacity="0.88"/>
+<text class="xy-value" x="648" y="114">10,500</text>
+<polyline points="148,450 248,390 348,300 448,258 548,180 648,120" fill="none" stroke="#db2777" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="148" cy="450" r="4" fill="#db2777" stroke="#ffffff" stroke-width="1.6"/>
+<text class="xy-value" x="148" y="440">5,000</text>
+<circle cx="248" cy="390" r="4" fill="#db2777" stroke="#ffffff" stroke-width="1.6"/>
+<text class="xy-value" x="248" y="380">6,000</text>
+<circle cx="348" cy="300" r="4" fill="#db2777" stroke="#ffffff" stroke-width="1.6"/>
+<text class="xy-value" x="348" y="290">7,500</text>
+<circle cx="448" cy="258" r="4" fill="#db2777" stroke="#ffffff" stroke-width="1.6"/>
+<text class="xy-value" x="448" y="248">8,200</text>
+<circle cx="548" cy="180" r="4" fill="#db2777" stroke="#ffffff" stroke-width="1.6"/>
+<text class="xy-value" x="548" y="170">9,500</text>
+<circle cx="648" cy="120" r="4" fill="#db2777" stroke="#ffffff" stroke-width="1.6"/>
+<text class="xy-value" x="648" y="110">10,500</text>
+<text class="xy-cat" x="148" y="530">jan</text>
+<text class="xy-cat" x="248" y="530">feb</text>
+<text class="xy-cat" x="348" y="530">mar</text>
+<text class="xy-cat" x="448" y="530">apr</text>
+<text class="xy-cat" x="548" y="530">may</text>
+<text class="xy-cat" x="648" y="530">jun</text>
+<text class="xy-axis-title" transform="rotate(-90 22 300)" x="22" y="300">Revenue (in $)</text>
+</svg>

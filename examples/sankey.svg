@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 904.8 526" width="100%" height="100%" role="img">
+<style>
+.sk-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:20px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.sk-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;fill:#1e1b4b;dominant-baseline:central}
+.sk-band-value{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;font-weight:600;fill:#334155;text-anchor:middle;dominant-baseline:central}
+</style>
+<rect x="0" y="0" width="904.8" height="526" fill="#ffffff"/>
+<path d="M228.4 24 C353 24, 353 24, 477.6 24 L477.6 354.7 C353 354.7, 353 354.7, 228.4 354.7 Z" fill="#4f46e5" fill-opacity="0.42"><title>Electricity grid → Heating and cooling: 79.29</title></path>
+<text class="sk-band-value" x="353" y="189.4">79.29</text>
+<path d="M228.4 354.7 C353 354.7, 353 458.2, 477.6 458.2 L477.6 487.4 C353 487.4, 353 383.9, 228.4 383.9 Z" fill="#4f46e5" fill-opacity="0.42"><title>Electricity grid → Lighting: 6.99</title></path>
+<text class="sk-band-value" x="353" y="421.1">6.99</text>
+<path d="M228.4 401.9 C353 401.9, 353 354.7, 477.6 354.7 L477.6 440.2 C353 440.2, 353 487.4, 228.4 487.4 Z" fill="#d97706" fill-opacity="0.42"><title>Solar → Heating and cooling: 20.5</title></path>
+<text class="sk-band-value" x="353" y="421.1">20.5</text>
+<path d="M228.4 487.4 C353 487.4, 353 487.4, 477.6 487.4 L477.6 502 C353 502, 353 502, 228.4 502 Z" fill="#d97706" fill-opacity="0.42"><title>Solar → Lighting: 3.5</title></path>
+<text class="sk-band-value" x="353" y="494.7">3.5</text>
+<path d="M495.6 190 C620.2 190, 620.2 222.5, 744.8 222.5 L744.8 472.8 C620.2 472.8, 620.2 440.2, 495.6 440.2 Z" fill="#0891b2" fill-opacity="0.42"><title>Heating and cooling → Homes: 60</title></path>
+<text class="sk-band-value" x="620.2" y="331.4">60</text>
+<path d="M495.6 24 C620.2 24, 620.2 24, 744.8 24 L744.8 190 C620.2 190, 620.2 190, 495.6 190 Z" fill="#0891b2" fill-opacity="0.42"><title>Heating and cooling → Offices: 39.79</title></path>
+<text class="sk-band-value" x="620.2" y="107">39.79</text>
+<path d="M495.6 472.8 C620.2 472.8, 620.2 472.8, 744.8 472.8 L744.8 502 C620.2 502, 620.2 502, 495.6 502 Z" fill="#059669" fill-opacity="0.42"><title>Lighting → Homes: 7</title></path>
+<text class="sk-band-value" x="620.2" y="487.4">7</text>
+<path d="M495.6 458.2 C620.2 458.2, 620.2 190, 744.8 190 L744.8 204.5 C620.2 204.5, 620.2 472.8, 495.6 472.8 Z" fill="#059669" fill-opacity="0.42"><title>Lighting → Offices: 3.49</title></path>
+<text class="sk-band-value" x="620.2" y="331.4">3.49</text>
+<rect x="210.4" y="24" width="18" height="359.9" rx="2" fill="#4f46e5"><title>Electricity grid</title></rect>
+<text class="sk-label" x="202.4" y="203.9" text-anchor="end">Electricity grid (86.28)</text>
+<rect x="477.6" y="24" width="18" height="416.2" rx="2" fill="#0891b2"><title>Heating and cooling</title></rect>
+<text class="sk-label" x="503.6" y="232.1" text-anchor="start">Heating and cooling (99.79)</text>
+<rect x="477.6" y="458.2" width="18" height="43.8" rx="2" fill="#059669"><title>Lighting</title></rect>
+<text class="sk-label" x="503.6" y="480.1" text-anchor="start">Lighting (10.49)</text>
+<rect x="210.4" y="401.9" width="18" height="100.1" rx="2" fill="#d97706"><title>Solar</title></rect>
+<text class="sk-label" x="202.4" y="451.9" text-anchor="end">Solar (24)</text>
+<rect x="744.8" y="222.5" width="18" height="279.5" rx="2" fill="#dc2626"><title>Homes</title></rect>
+<text class="sk-label" x="770.8" y="362.3" text-anchor="start">Homes (67)</text>
+<rect x="744.8" y="24" width="18" height="180.5" rx="2" fill="#7c3aed"><title>Offices</title></rect>
+<text class="sk-label" x="770.8" y="114.3" text-anchor="start">Offices (43.28)</text>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 254" width="100%" height="100%" role="img">
+<style>
+.bl-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:20px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.bl-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.bl-arrow{stroke:#64748b;stroke-width:1.6;fill:none}
+.bl-arrow-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+</style>
+<defs><marker id="bl-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+<rect x="0" y="0" width="620" height="254" fill="#ffffff"/>
+<rect x="28" y="28" width="366" height="72" rx="6" fill="#eef2ff" stroke="#4f46e5" stroke-width="1.5"/>
+<text class="bl-label" x="211" y="64">Start</text>
+<rect x="424" y="28" width="168" height="72" rx="20" fill="#ecfeff" stroke="#0891b2" stroke-width="1.5"/>
+<text class="bl-label" x="508" y="64">Process</text>
+<polygon points="310,130 394,178 310,226 226,178" fill="#ecfdf5" stroke="#059669" stroke-width="1.5"/>
+<text class="bl-label" x="310" y="178">Decision?</text>
+<ellipse cx="508" cy="178" rx="84" ry="48" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+<text class="bl-label" x="508" y="178">Done</text>
+<line class="bl-arrow" x1="347.6" y1="64" x2="422" y2="64"  marker-end="url(#bl-arrow)" />
+<line class="bl-arrow" x1="442.9" y1="101.5" x2="395.1" y2="129"  marker-end="url(#bl-arrow)" />
+<line class="bl-arrow" x1="397" y1="178" x2="422" y2="178"  marker-end="url(#bl-arrow)" />
+<rect x="392.8" y="168" width="32.4" height="20" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="bl-arrow-label" x="409" y="178">yes</text>
+</svg>

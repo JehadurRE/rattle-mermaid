@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 854 460" width="100%" height="100%" role="img">
+<style>
+.jr-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:17px;font-weight:700;fill:#1e1b4b;text-anchor:middle}
+.jr-section{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle}
+.jr-score-axis{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#64748b;text-anchor:end}
+.jr-score{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+.jr-task{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#1e293b;text-anchor:middle}
+.jr-actors{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;fill:#64748b;text-anchor:middle}
+.jr-legend{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#334155}
+</style>
+<rect x="0" y="0" width="854" height="460" fill="#ffffff"/>
+<text class="jr-title" x="427" y="32">My working day</text>
+<rect x="67" y="92" width="450" height="262" rx="10" fill="#eef2ff"/>
+<rect x="67" y="54" width="450" height="30" rx="9" fill="#4f46e5"/>
+<text class="jr-section" x="292" y="73.5">Go to work</text>
+<rect x="523" y="92" width="298" height="262" rx="10" fill="#ecfeff"/>
+<rect x="523" y="54" width="298" height="30" rx="9" fill="#0891b2"/>
+<text class="jr-section" x="672" y="73.5">Go home</text>
+<line x1="64" y1="318" x2="824" y2="318" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+<text class="jr-score-axis" x="52" y="322">1</text>
+<line x1="64" y1="270" x2="824" y2="270" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+<text class="jr-score-axis" x="52" y="274">2</text>
+<line x1="64" y1="222" x2="824" y2="222" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+<text class="jr-score-axis" x="52" y="226">3</text>
+<line x1="64" y1="174" x2="824" y2="174" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+<text class="jr-score-axis" x="52" y="178">4</text>
+<line x1="64" y1="126" x2="824" y2="126" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="4 4"/>
+<text class="jr-score-axis" x="52" y="130">5</text>
+<line x1="64" y1="354" x2="824" y2="354" stroke="#94a3b8" stroke-width="1.6"/>
+<line x1="140" y1="126" x2="292" y2="222" stroke="#4f46e5" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+<line x1="292" y1="222" x2="444" y2="318" stroke="#4f46e5" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+<line x1="444" y1="318" x2="596" y2="126" stroke="#4f46e5" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+<line x1="596" y1="126" x2="748" y2="126" stroke="#0891b2" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+<circle cx="140" cy="126" r="17" fill="#4f46e5" stroke="#ffffff" stroke-width="2.6"/>
+<text class="jr-score" x="140" y="126.5">5</text>
+<text class="jr-task" x="140" y="370">Make tea</text>
+<text class="jr-actors" x="140" y="390">Me</text>
+<circle cx="292" cy="222" r="17" fill="#4f46e5" stroke="#ffffff" stroke-width="2.6"/>
+<text class="jr-score" x="292" y="222.5">3</text>
+<text class="jr-task" x="292" y="370">Go upstairs</text>
+<text class="jr-actors" x="292" y="390">Me</text>
+<circle cx="444" cy="318" r="17" fill="#4f46e5" stroke="#ffffff" stroke-width="2.6"/>
+<text class="jr-score" x="444" y="318.5">1</text>
+<text class="jr-task" x="444" y="370">Do work</text>
+<text class="jr-actors" x="444" y="390">Me, Cat</text>
+<circle cx="596" cy="126" r="17" fill="#0891b2" stroke="#ffffff" stroke-width="2.6"/>
+<text class="jr-score" x="596" y="126.5">5</text>
+<text class="jr-task" x="596" y="370">Go downstairs</text>
+<text class="jr-actors" x="596" y="390">Me</text>
+<circle cx="748" cy="126" r="17" fill="#0891b2" stroke="#ffffff" stroke-width="2.6"/>
+<text class="jr-score" x="748" y="126.5">5</text>
+<text class="jr-task" x="748" y="370">Sit down</text>
+<text class="jr-actors" x="748" y="390">Me</text>
+<circle cx="71" cy="422" r="7" fill="#4f46e5" stroke="#ffffff" stroke-width="1.6"/>
+<text class="jr-legend" x="84" y="426.5">Me</text>
+<circle cx="129.4" cy="422" r="7" fill="#0891b2" stroke="#ffffff" stroke-width="1.6"/>
+<text class="jr-legend" x="142.4" y="426.5">Cat</text>
+</svg>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 684 96" width="100%" height="100%" role="img">
+<style>
+.node-shape{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
+.node-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.edge{stroke:#64748b;stroke-width:1.5;fill:none}
+.edge-thick{stroke:#334155;stroke-width:3;fill:none}
+.edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.edge-label-bg{fill:#ffffff;opacity:0.85}
+.group-box{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:6 4}
+.group-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="#64748b" stroke-width="1.8"/></marker><marker id="circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.6" fill="#ffffff" stroke="#64748b" stroke-width="1.6"/></marker></defs>
+<rect x="0" y="0" width="684" height="96" fill="#ffffff"/>
+<line class="edge" x1="100" y1="48" x2="164" y2="48" marker-end="url(#arrow)"/>
+<line class="edge" x1="240" y1="48" x2="304" y2="48" marker-end="url(#cross)"/>
+<line class="edge" x1="380" y1="48" x2="444" y2="48" marker-end="url(#circle)"/>
+<line class="edge" x1="520" y1="48" x2="584" y2="48" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<rect class="node-shape" x="24" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="62" y="48">A</text>
+<rect class="node-shape" x="164" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="202" y="48">B</text>
+<rect class="node-shape" x="304" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="342" y="48">C</text>
+<rect class="node-shape" x="444" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="482" y="48">D</text>
+<rect class="node-shape" x="584" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="622" y="48">E</text>
+</svg>

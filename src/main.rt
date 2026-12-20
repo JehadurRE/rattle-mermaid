@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 
-const USAGE: &str = "rattle-mermaid 0.1.0 — Mermaid flowchart to SVG, in 100% Rattle
+const USAGE: &str = "rattle-mermaid 0.2.0 — Mermaid flowchart to SVG, in 100% Rattle
 
 USAGE:
     rattle-mermaid [OPTIONS] [FILE]
@@ -54,6 +54,11 @@ struct Edge {
     label: String,
     arrow_end: bool,
     arrow_start: bool,
+    end_marker: String,   // "", "arrow", "cross", "circle"
+    start_marker: String,
+    back_edge: bool,
+    parallel_index: usize,
+    parallel_count: usize,
     dashed: bool,
     thick: bool,
 }
@@ -82,7 +87,7 @@ fn main() {
             print!("{}", USAGE);
             return;
         } else if a == "-V" || a == "--version" {
-            println!("rattle-mermaid 0.1.0");
+            println!("rattle-mermaid 0.2.0");
             return;
         } else if a == "-o" || a == "--output" {
             i += 1;
@@ -123,7 +128,13 @@ fn main() {
         }
     };
 
-    let diagram = parse(&source);
+    let diagram = match parse(&source) {
+        Ok(d) => d,
+        Err(msg) => {
+            eprintln!("error: {}", msg);
+            std::process::exit(1);
+        }
+    };
     if diagram.nodes.is_empty() {
         eprintln!("error: no flowchart nodes found in input");
         std::process::exit(1);
@@ -166,9 +177,9 @@ fn find_node(d: &Diagram, id: &str) -> Option<usize> {
 
 fn ensure_node(d: &mut Diagram, id: &str, group: i32) -> usize {
     if let Some(i) = find_node(d, id) {
-        if d.nodes[i].group < 0 && group >= 0 {
-            d.nodes[i].group = group;
-        }
+        // Group membership is fixed at first declaration: a node first
+        // declared outside a subgraph never joins it by being referenced
+        // inside the block, and vice versa.
         return i;
     }
     d.nodes.push(Node {
@@ -203,6 +214,12 @@ fn clean_label(raw: &str) -> String {
             out.push(c);
         }
     }
+    let out = out
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&");
     out.trim().to_string()
 }
 
@@ -212,6 +229,26 @@ fn is_id_char(c: char) -> bool {
 
 /// Parse a node spec at byte position `pos` in `s` (chars are ASCII here
 /// except inside labels). Returns (node_index, new_pos) or None.
+/// Find `close` in `s` starting at `from`, ignoring occurrences inside
+/// double quotes. Returns byte index of the close delimiter.
+fn find_close(s: &str, from: usize, close: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = from;
+    let mut in_quote = false;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            in_quote = !in_quote;
+            i += 1;
+            continue;
+        }
+        if !in_quote && s[i..].starts_with(close) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
 fn parse_node(d: &mut Diagram, s: &str, mut pos: usize, group: i32) -> Option<(usize, usize)> {
     let bytes = s.as_bytes();
     while pos < bytes.len() && (bytes[pos] == b' ' || bytes[pos] == b'\t') {
@@ -248,13 +285,13 @@ fn parse_node(d: &mut Diagram, s: &str, mut pos: usize, group: i32) -> Option<(u
         let (open, close, shape) = shapes[k].clone();
         if rest.starts_with(open) {
             let inner_start = pos + open.len();
-            if let Some(rel) = s[inner_start..].find(close) {
-                let label = clean_label(&s[inner_start..inner_start + rel]);
+            if let Some(close_at) = find_close(s, inner_start, close) {
+                let label = clean_label(&s[inner_start..close_at]);
                 if !label.is_empty() {
                     d.nodes[idx].label = label;
                 }
                 d.nodes[idx].shape = shape;
-                return Some((idx, inner_start + rel + close.len()));
+                return Some((idx, close_at + close.len()));
             } else {
                 return Some((idx, s.len()));
             }
@@ -267,6 +304,8 @@ fn parse_node(d: &mut Diagram, s: &str, mut pos: usize, group: i32) -> Option<(u
 struct EdgeOp {
     arrow_start: bool,
     arrow_end: bool,
+    end_marker: String,
+    start_marker: String,
     dashed: bool,
     thick: bool,
     label: String,
@@ -285,6 +324,8 @@ fn parse_edge(s: &str, mut pos: usize) -> Option<EdgeOp> {
     let mut op = EdgeOp {
         arrow_start: false,
         arrow_end: false,
+        end_marker: String::new(),
+        start_marker: String::new(),
         dashed: false,
         thick: false,
         label: String::new(),
@@ -293,6 +334,14 @@ fn parse_edge(s: &str, mut pos: usize) -> Option<EdgeOp> {
     // Labeled pipe form after a plain operator is handled at the end.
     let plain: Vec<(&str, bool, bool, bool, bool)> = vec![
         // (text, arrow_start, arrow_end, dashed, thick)
+        ("x--x", false, false, false, false),
+        ("o--o", false, false, false, false),
+        ("x-->", true, true, false, false),
+        ("o-->", true, true, false, false),
+        ("<--x", true, false, false, false),
+        ("<--o", true, false, false, false),
+        ("x--", false, false, false, false),
+        ("o--", false, false, false, false),
         ("<-->", true, true, false, false),
         ("<==>", true, true, false, true),
         ("-.->", false, true, true, false),
@@ -324,6 +373,9 @@ fn parse_edge(s: &str, mut pos: usize) -> Option<EdgeOp> {
                 if !label.is_empty() && !label.contains("--") && label.len() < 80 {
                     op.label = clean_label(label);
                     op.arrow_end = close.contains('>');
+                    if op.arrow_end {
+                        op.end_marker = "arrow".to_string();
+                    }
                     op.dashed = dashed;
                     op.thick = thick;
                     op.next = pos + open.len() + rel + close.len();
@@ -341,6 +393,24 @@ fn parse_edge(s: &str, mut pos: usize) -> Option<EdgeOp> {
             // handled above; require a space or node char after it.
             op.arrow_start = a_start;
             op.arrow_end = a_end;
+            if text.starts_with('x') {
+                op.start_marker = "cross".to_string();
+                op.arrow_start = true;
+            } else if text.starts_with('o') {
+                op.start_marker = "circle".to_string();
+                op.arrow_start = true;
+            } else if a_start {
+                op.start_marker = "arrow".to_string();
+            }
+            if text.ends_with('x') {
+                op.end_marker = "cross".to_string();
+                op.arrow_end = true;
+            } else if text.ends_with('o') {
+                op.end_marker = "circle".to_string();
+                op.arrow_end = true;
+            } else if a_end {
+                op.end_marker = "arrow".to_string();
+            }
             op.dashed = dashed;
             op.thick = thick;
             let mut next = pos + text.len();
@@ -362,7 +432,7 @@ fn parse_edge(s: &str, mut pos: usize) -> Option<EdgeOp> {
     None
 }
 
-fn parse(source: &str) -> Diagram {
+fn parse(source: &str) -> Result<Diagram, String> {
     let mut d = Diagram {
         direction: "TD".to_string(),
         nodes: Vec::new(),
@@ -370,20 +440,95 @@ fn parse(source: &str) -> Diagram {
         groups: Vec::new(),
     };
     let mut current_group: i32 = -1;
-    // Split into statements on newlines and semicolons.
+    // Split into statements on newlines and semicolons, but never inside
+    // quotes or label delimiters: `&lt;` contains a semicolon, quoted
+    // labels may contain brackets, and %% inside a label is not a comment.
     let mut statements: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut in_quote = false;
+    let mut depth: i32 = 0;
+    let mut in_frontmatter = false;
+    let mut seen_any_line = false;
     for line in source.lines() {
-        let mut text = line.to_string();
-        // %% comments (also %%{init: ...}%% directives: dropped)
-        if let Some(at) = text.find("%%") {
-            text = text[..at].to_string();
+        let trimmed = line.trim();
+        if !seen_any_line && trimmed == "---" {
+            in_frontmatter = true;
+            seen_any_line = true;
+            continue;
         }
-        for part in text.split(';') {
-            let t = part.trim();
-            if !t.is_empty() {
-                statements.push(t.to_string());
+        if in_frontmatter {
+            if trimmed == "---" {
+                in_frontmatter = false;
             }
+            continue;
         }
+        if !trimmed.is_empty() {
+            seen_any_line = true;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        let mut ci = 0usize;
+        while ci < chars.len() {
+            let c = chars[ci];
+            if c == '"' {
+                in_quote = !in_quote;
+                cur.push(c);
+                ci += 1;
+                continue;
+            }
+            if !in_quote {
+                if depth == 0 && c == '%' && ci + 1 < chars.len() && chars[ci + 1] == '%' {
+                    break; // comment / directive to end of line
+                }
+                if depth == 0 && c == ';' {
+                    let t = cur.trim().to_string();
+                    if !t.is_empty() {
+                        statements.push(t);
+                    }
+                    cur = String::new();
+                    ci += 1;
+                    continue;
+                }
+                match c {
+                    '[' | '(' | '{' => depth += 1,
+                    ']' | ')' | '}' => {
+                        if depth > 0 {
+                            depth -= 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            cur.push(c);
+            ci += 1;
+        }
+        if depth == 0 && !in_quote {
+            let t = cur.trim().to_string();
+            if !t.is_empty() {
+                statements.push(t);
+            }
+            cur = String::new();
+        } else {
+            cur.push(' ');
+        }
+    }
+    let t = cur.trim().to_string();
+    if !t.is_empty() {
+        statements.push(t);
+    }
+    // Header validation: only flowchart/graph diagrams are supported.
+    if statements.is_empty() {
+        return Err("empty input: expected a flowchart/graph diagram".to_string());
+    }
+    let first_word = statements[0]
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    if first_word != "flowchart" && first_word != "graph" {
+        return Err(format!(
+            "unsupported diagram type '{}': only flowchart/graph diagrams are supported",
+            statements[0].split_whitespace().next().unwrap_or("")
+        ));
     }
     for stmt in statements {
         let lower = stmt.to_lowercase();
@@ -432,7 +577,7 @@ fn parse(source: &str) -> Diagram {
         // Node / edge chain: A --> B --> C, also A & B --> C (basic & support)
         parse_chain(&mut d, &stmt, current_group);
     }
-    d
+    Ok(d)
 }
 
 fn parse_chain(d: &mut Diagram, stmt: &str, group: i32) {
@@ -470,6 +615,11 @@ fn parse_chain2(d: &mut Diagram, stmt: &str, group: i32) {
                         label: op.label.clone(),
                         arrow_end: op.arrow_end,
                         arrow_start: op.arrow_start,
+                        end_marker: op.end_marker.clone(),
+                        start_marker: op.start_marker.clone(),
+                        back_edge: false,
+                        parallel_index: 0,
+                        parallel_count: 1,
                         dashed: op.dashed,
                         thick: op.thick,
                     });
@@ -514,18 +664,91 @@ fn node_size(node: &Node) -> (f64, f64) {
     }
 }
 
-fn layout(d: &mut Diagram) -> (f64, f64) {
+fn is_directed(e: &Edge) -> bool {
+    e.arrow_end || e.arrow_start
+}
+
+/// Assign layers: longest path over directed edges, ignoring back-edges
+/// found by DFS (edges to an ancestor in the DFS tree). Undirected-only
+/// neighbours inherit the layer of their neighbour so `---` partners sit
+/// adjacent instead of at layer 0. Marks back_edge on edges.
+fn assign_layers(d: &mut Diagram) {
     let n = d.nodes.len();
-    // Longest-path layers with cycle cap.
+    // DFS to find back-edges among directed edges.
+    let mut state: Vec<i32> = vec![0; n]; // 0 unvisited, 1 in stack, 2 done
+    // Roots: directed indegree 0 first, then any unvisited node.
+    let mut indeg: Vec<usize> = vec![0; n];
+    for e in d.edges.iter() {
+        if is_directed(e) && e.from != e.to {
+            indeg[e.to] += 1;
+        }
+    }
+    let mut roots: Vec<usize> = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        if indeg[i] == 0 {
+            roots.push(i);
+        }
+        i += 1;
+    }
+    let mut j = 0usize;
+    while j < n {
+        roots.push(j);
+        j += 1;
+    }
+    for &root in roots.iter() {
+        if state[root] != 0 {
+            continue;
+        }
+        // Iterative DFS with explicit stack of (node, next edge index).
+        let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
+        state[root] = 1;
+        while let Some(&(node, ei)) = stack.last() {
+            if ei >= d.edges.len() {
+                state[node] = 2;
+                stack.pop();
+                continue;
+            }
+            let top = stack.len() - 1;
+            stack[top].1 += 1;
+            let e = d.edges[ei].clone();
+            if e.from != node || !is_directed(&e) || e.from == e.to {
+                continue;
+            }
+            if state[e.to] == 1 {
+                d.edges[ei].back_edge = true;
+            } else if state[e.to] == 0 {
+                state[e.to] = 1;
+                stack.push((e.to, 0));
+            }
+        }
+    }
+    // Longest-path layers on the DAG of non-back directed edges (Kahn-ish
+    // relaxation; DAG so it terminates within n passes).
+    let mut assigned: Vec<bool> = vec![false; n];
+    let mut i2 = 0usize;
+    while i2 < n {
+        // A node participates in directed layout if it has any directed edge.
+        let mut has_directed = false;
+        for e in d.edges.iter() {
+            if is_directed(e) && (e.from == i2 || e.to == i2) {
+                has_directed = true;
+            }
+        }
+        assigned[i2] = has_directed;
+        i2 += 1;
+    }
     let mut iter = 0usize;
     while iter < n {
         let mut changed = false;
         let mut e = 0usize;
         while e < d.edges.len() {
-            let (from, to) = (d.edges[e].from, d.edges[e].to);
-            if from != to && d.nodes[to].layer < d.nodes[from].layer + 1 && d.nodes[from].layer + 1 < n {
-                d.nodes[to].layer = d.nodes[from].layer + 1;
-                changed = true;
+            let edge = d.edges[e].clone();
+            if is_directed(&edge) && !edge.back_edge && edge.from != edge.to {
+                if d.nodes[edge.to].layer < d.nodes[edge.from].layer + 1 {
+                    d.nodes[edge.to].layer = d.nodes[edge.from].layer + 1;
+                    changed = true;
+                }
             }
             e += 1;
         }
@@ -534,6 +757,86 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         }
         iter += 1;
     }
+    // Undirected neighbours of assigned nodes share their layer (adjacent
+    // in cross order). Repeat for chains of undirected edges.
+    let mut changed = true;
+    while changed {
+        changed = false;
+        let mut e = 0usize;
+        while e < d.edges.len() {
+            let edge = d.edges[e].clone();
+            if !is_directed(&edge) && edge.from != edge.to {
+                if assigned[edge.from] && !assigned[edge.to] {
+                    d.nodes[edge.to].layer = d.nodes[edge.from].layer;
+                    assigned[edge.to] = true;
+                    changed = true;
+                } else if assigned[edge.to] && !assigned[edge.from] {
+                    d.nodes[edge.from].layer = d.nodes[edge.to].layer;
+                    assigned[edge.from] = true;
+                    changed = true;
+                }
+            }
+            e += 1;
+        }
+    }
+    // Remaining undirected-only components: BFS layers from first node.
+    let mut i3 = 0usize;
+    while i3 < n {
+        if !assigned[i3] {
+            d.nodes[i3].layer = 0;
+            assigned[i3] = true;
+            let mut queue: Vec<usize> = vec![i3];
+            let mut qi = 0usize;
+            while qi < queue.len() {
+                let node = queue[qi];
+                qi += 1;
+                for e in d.edges.iter() {
+                    let other = if e.from == node {
+                        Some(e.to)
+                    } else if e.to == node {
+                        Some(e.from)
+                    } else {
+                        None
+                    };
+                    if let Some(o) = other {
+                        if !assigned[o] {
+                            d.nodes[o].layer = d.nodes[node].layer + 1;
+                            assigned[o] = true;
+                            queue.push(o);
+                        }
+                    }
+                }
+            }
+        }
+        i3 += 1;
+    }
+    // Parallel/opposite edge groups (same unordered pair).
+    let m = d.edges.len();
+    let mut a = 0usize;
+    while a < m {
+        let mut count = 0usize;
+        let mut index = 0usize;
+        let mut b = 0usize;
+        while b < m {
+            let same_pair = (d.edges[b].from == d.edges[a].from && d.edges[b].to == d.edges[a].to)
+                || (d.edges[b].from == d.edges[a].to && d.edges[b].to == d.edges[a].from);
+            if same_pair && d.edges[a].from != d.edges[a].to {
+                if b < a {
+                    index += 1;
+                }
+                count += 1;
+            }
+            b += 1;
+        }
+        d.edges[a].parallel_index = index;
+        d.edges[a].parallel_count = count.max(1);
+        a += 1;
+    }
+}
+
+fn layout(d: &mut Diagram) -> (f64, f64) {
+    let n = d.nodes.len();
+    assign_layers(d);
     let mut max_layer = 0usize;
     for node in d.nodes.iter() {
         if node.layer > max_layer {
@@ -541,7 +844,6 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         }
     }
     let horizontal = d.direction == "LR" || d.direction == "RL";
-    // Sizes
     let mut i = 0usize;
     while i < n {
         let (w, h) = node_size(&d.nodes[i]);
@@ -549,10 +851,70 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         d.nodes[i].h = h;
         i += 1;
     }
+    // Cross-axis ordering within layers: barycenter sweeps (neighbours'
+    // mean position) so connected nodes sit near each other and edges do
+    // not cut across unrelated nodes. Stable, deterministic.
+    let mut order: Vec<usize> = (0..n).collect();
+    let mut pos: Vec<f64> = vec![0.0; n];
+    let mut sweep = 0usize;
+    while sweep < 6 {
+        // current position index within each layer
+        let mut counters: Vec<usize> = vec![0; max_layer + 1];
+        for &idx in order.iter() {
+            let l = d.nodes[idx].layer;
+            pos[idx] = counters[l] as f64;
+            counters[l] += 1;
+        }
+        let mut key: Vec<f64> = vec![0.0; n];
+        let mut idx2 = 0usize;
+        while idx2 < n {
+            let mut sum = 0.0;
+            let mut cnt = 0usize;
+            for e in d.edges.iter() {
+                if e.back_edge {
+                    continue;
+                }
+                let other = if e.from == idx2 && e.to != idx2 {
+                    Some(e.to)
+                } else if e.to == idx2 && e.from != idx2 {
+                    Some(e.from)
+                } else {
+                    None
+                };
+                if let Some(o) = other {
+                    sum += pos[o];
+                    cnt += 1;
+                }
+            }
+            key[idx2] = if cnt > 0 {
+                sum / cnt as f64
+            } else {
+                pos[idx2]
+            };
+            idx2 += 1;
+        }
+        // Stable insertion sort by (layer, key); n is small.
+        let mut a = 1usize;
+        while a < order.len() {
+            let mut b = a;
+            while b > 0 {
+                let (x, y) = (order[b - 1], order[b]);
+                let swap = d.nodes[x].layer > d.nodes[y].layer
+                    || (d.nodes[x].layer == d.nodes[y].layer && key[x] > key[y] + 0.001);
+                if swap {
+                    order.swap(b - 1, b);
+                    b -= 1;
+                } else {
+                    break;
+                }
+            }
+            a += 1;
+        }
+        sweep += 1;
+    }
     let layer_gap = 64.0;
     let cross_gap = 40.0;
     let margin = 24.0;
-    // Layer thickness and cross extent
     let mut thickness: Vec<f64> = vec![0.0; max_layer + 1];
     let mut cross_extent: Vec<f64> = vec![0.0; max_layer + 1];
     let mut layer_count: Vec<usize> = vec![0; max_layer + 1];
@@ -576,7 +938,6 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         }
         l += 1;
     }
-    // Axis position per layer (center)
     let mut axis_pos: Vec<f64> = vec![0.0; max_layer + 1];
     let mut cursor = margin;
     let mut l2 = 0usize;
@@ -586,16 +947,14 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         l2 += 1;
     }
     let axis_total = cursor - layer_gap + margin;
-    let cross_total = max_cross + margin * 2.0;
-    // Cross cursor per layer, centered
+    let mut cross_total = max_cross + margin * 2.0;
     let mut cross_cursor: Vec<f64> = vec![0.0; max_layer + 1];
     let mut l3 = 0usize;
     while l3 <= max_layer {
         cross_cursor[l3] = margin + (max_cross - cross_extent[l3]) / 2.0;
         l3 += 1;
     }
-    let mut j = 0usize;
-    while j < n {
+    for &j in order.iter() {
         let layer = d.nodes[j].layer;
         let cross_size = if horizontal { d.nodes[j].h } else { d.nodes[j].w };
         let cross_center = cross_cursor[layer] + cross_size / 2.0;
@@ -611,7 +970,77 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
             d.nodes[j].x = cross_center;
             d.nodes[j].y = axis_center;
         }
-        j += 1;
+    }
+    // Keep non-members out of subgraph boxes: shift any non-member whose
+    // centre falls inside a group box beyond the box's cross-axis edge.
+    let mut g = 0usize;
+    while g < d.groups.len() {
+        let (mut min_c, mut max_c, mut min_a, mut max_a, mut any) =
+            (f64::MAX, f64::MIN, f64::MAX, f64::MIN, false);
+        for node in d.nodes.iter() {
+            if node.group == g as i32 {
+                any = true;
+                let (c, a, cs, asz) = if horizontal {
+                    (node.y, node.x, node.h, node.w)
+                } else {
+                    (node.x, node.y, node.w, node.h)
+                };
+                min_c = min_c.min(c - cs / 2.0);
+                max_c = max_c.max(c + cs / 2.0);
+                min_a = min_a.min(a - asz / 2.0);
+                max_a = max_a.max(a + asz / 2.0);
+            }
+        }
+        if any {
+            let pad = 16.0;
+            let mut j = 0usize;
+            while j < n {
+                if d.nodes[j].group != g as i32 {
+                    let (c, a, cs) = if horizontal {
+                        (d.nodes[j].y, d.nodes[j].x, d.nodes[j].h)
+                    } else {
+                        (d.nodes[j].x, d.nodes[j].y, d.nodes[j].w)
+                    };
+                    if c > min_c - pad && c < max_c + pad && a > min_a - pad - 14.0 && a < max_a + pad {
+                        let new_c = max_c + pad + cs / 2.0 + 12.0;
+                        if horizontal {
+                            d.nodes[j].y = new_c;
+                        } else {
+                            d.nodes[j].x = new_c;
+                        }
+                        if new_c + cs / 2.0 + margin > cross_total {
+                            cross_total = new_c + cs / 2.0 + margin;
+                        }
+                    }
+                }
+                j += 1;
+            }
+        }
+        g += 1;
+    }
+    // Reserve a side channel for back-edges.
+    let mut back_lanes = 0usize;
+    for e in d.edges.iter() {
+        if e.back_edge {
+            back_lanes += 1;
+        }
+    }
+    if back_lanes > 0 {
+        let mut max_node_cross = 0.0f64;
+        for node in d.nodes.iter() {
+            let edge = if horizontal {
+                node.y + node.h / 2.0
+            } else {
+                node.x + node.w / 2.0
+            };
+            if edge > max_node_cross {
+                max_node_cross = edge;
+            }
+        }
+        let channel_end = max_node_cross + 40.0 + back_lanes as f64 * 20.0;
+        if channel_end + margin > cross_total {
+            cross_total = channel_end + margin;
+        }
     }
     if horizontal {
         (axis_total, cross_total)
@@ -670,7 +1099,11 @@ fn render(d: &Diagram) -> String {
     svg.push_str(".group-box{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:6 4}\n");
     svg.push_str(".group-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569}\n");
     svg.push_str("</style>\n");
-    svg.push_str("<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#64748b\"/></marker></defs>\n");
+    svg.push_str("<defs>");
+    svg.push_str("<marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#64748b\"/></marker>");
+    svg.push_str("<marker id=\"cross\" viewBox=\"0 0 10 10\" refX=\"5\" refY=\"5\" markerWidth=\"8\" markerHeight=\"8\" orient=\"auto\"><path d=\"M1,1 L9,9 M9,1 L1,9\" stroke=\"#64748b\" stroke-width=\"1.8\"/></marker>");
+    svg.push_str("<marker id=\"circle\" viewBox=\"0 0 10 10\" refX=\"5\" refY=\"5\" markerWidth=\"8\" markerHeight=\"8\" orient=\"auto\"><circle cx=\"5\" cy=\"5\" r=\"3.6\" fill=\"#ffffff\" stroke=\"#64748b\" stroke-width=\"1.6\"/></marker>");
+    svg.push_str("</defs>\n");
     svg.push_str(&format!(
         "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
         fmt(width),
@@ -714,28 +1147,29 @@ fn render(d: &Diagram) -> String {
     }
 
     // Edges
+    let horizontal = d.direction == "LR" || d.direction == "RL";
+    let mut back_lane = 0usize;
     for edge in d.edges.iter() {
-        let a = &d.nodes[edge.from];
-        let b = &d.nodes[edge.to];
-        let (x1, y1, x2, y2) = edge_points(&d.direction, a, b);
+        let a = d.nodes[edge.from].clone();
+        let b = d.nodes[edge.to].clone();
         let class = if edge.thick { "edge-thick" } else { "edge" };
         let dash = if edge.dashed {
             " stroke-dasharray=\"6 4\""
         } else {
             ""
         };
-        let marker_end = if edge.arrow_end {
-            " marker-end=\"url(#arrow)\""
+        let marker_end = if edge.end_marker.is_empty() {
+            String::new()
         } else {
-            ""
+            format!(" marker-end=\"url(#{})\"", edge.end_marker)
         };
-        let marker_start = if edge.arrow_start {
-            " marker-start=\"url(#arrow)\""
+        let marker_start = if edge.start_marker.is_empty() {
+            String::new()
         } else {
-            ""
+            format!(" marker-start=\"url(#{})\"", edge.start_marker)
         };
+        let (mut label_x, mut label_y) = (0.0, 0.0);
         if edge.from == edge.to {
-            // self loop
             let r = 26.0;
             svg.push_str(&format!(
                 "<path class=\"{}\"{} d=\"M {} {} C {} {}, {} {}, {} {}\"{}{}/>\n",
@@ -752,33 +1186,150 @@ fn render(d: &Diagram) -> String {
                 marker_end,
                 marker_start
             ));
-        } else {
+            label_x = a.x + a.w / 2.0 + r * 1.4;
+            label_y = a.y;
+        } else if edge.back_edge {
+            // Route around the cross-axis side, clear of all nodes.
+            let mut max_cross = 0.0f64;
+            for node in d.nodes.iter() {
+                let e = if horizontal {
+                    node.y + node.h / 2.0
+                } else {
+                    node.x + node.w / 2.0
+                };
+                if e > max_cross {
+                    max_cross = e;
+                }
+            }
+            let channel = max_cross + 40.0 + back_lane as f64 * 20.0;
+            back_lane += 1;
+            let (sx, sy, tx, ty) = if horizontal {
+                (a.x, a.y + a.h / 2.0, b.x, b.y + b.h / 2.0)
+            } else {
+                (a.x + a.w / 2.0, a.y, b.x + b.w / 2.0, b.y)
+            };
+            let (c1x, c1y, c2x, c2y) = if horizontal {
+                (sx, channel, tx, channel)
+            } else {
+                (channel, sy, channel, ty)
+            };
             svg.push_str(&format!(
-                "<line class=\"{}\"{} x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"{}{}/>\n",
+                "<path class=\"{}\"{} d=\"M {} {} L {} {} L {} {} L {} {}\"{}{}/>\n",
                 class,
                 dash,
-                fmt(x1),
-                fmt(y1),
-                fmt(x2),
-                fmt(y2),
+                fmt(sx),
+                fmt(sy),
+                fmt(c1x),
+                fmt(c1y),
+                fmt(c2x),
+                fmt(c2y),
+                fmt(tx),
+                fmt(ty),
                 marker_end,
                 marker_start
             ));
+            label_x = (c1x + c2x) / 2.0;
+            label_y = (c1y + c2y) / 2.0;
+        } else if edge.parallel_count > 1 {
+            // Opposite/parallel edges: offset endpoints and bow the path
+            // so lines and labels separate.
+            let (x1, y1, x2, y2) = edge_points(&d.direction, &a, &b);
+            let dx = x2 - x1;
+            let dy = y2 - y1;
+            let len = (dx * dx + dy * dy).sqrt().max(1.0);
+            let (px, py) = (-dy / len, dx / len);
+            let offset =
+                (edge.parallel_index as f64 - (edge.parallel_count as f64 - 1.0) / 2.0) * 30.0;
+            let sx = x1 + px * offset * 0.45;
+            let sy = y1 + py * offset * 0.45;
+            let tx = x2 + px * offset * 0.45;
+            let ty = y2 + py * offset * 0.45;
+            let cx = (sx + tx) / 2.0 + px * offset;
+            let cy = (sy + ty) / 2.0 + py * offset;
+            svg.push_str(&format!(
+                "<path class=\"{}\"{} d=\"M {} {} Q {} {} {} {}\"{}{}/>\n",
+                class,
+                dash,
+                fmt(sx),
+                fmt(sy),
+                fmt(cx),
+                fmt(cy),
+                fmt(tx),
+                fmt(ty),
+                marker_end,
+                marker_start
+            ));
+            label_x = 0.25 * sx + 0.5 * cx + 0.25 * tx;
+            label_y = 0.25 * sy + 0.5 * cy + 0.25 * ty;
+        } else {
+            let (x1, y1, x2, y2) = edge_points(&d.direction, &a, &b);
+            let layer_diff = if a.layer > b.layer {
+                a.layer - b.layer
+            } else {
+                b.layer - a.layer
+            };
+            if layer_diff > 1 {
+                // Long edge skipping layers: bow it away from the centre
+                // so it does not cut through intermediate nodes.
+                let mid_cross = if horizontal {
+                    (y1 + y2) / 2.0
+                } else {
+                    (x1 + x2) / 2.0
+                };
+                let cross_total = if horizontal { height } else { width };
+                let bow = if mid_cross < cross_total / 2.0 {
+                    -44.0
+                } else {
+                    44.0
+                };
+                let (cx, cy) = if horizontal {
+                    ((x1 + x2) / 2.0, (y1 + y2) / 2.0 + bow)
+                } else {
+                    ((x1 + x2) / 2.0 + bow, (y1 + y2) / 2.0)
+                };
+                svg.push_str(&format!(
+                    "<path class=\"{}\"{} d=\"M {} {} Q {} {} {} {}\"{}{}/>\n",
+                    class,
+                    dash,
+                    fmt(x1),
+                    fmt(y1),
+                    fmt(cx),
+                    fmt(cy),
+                    fmt(x2),
+                    fmt(y2),
+                    marker_end,
+                    marker_start
+                ));
+                label_x = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
+                label_y = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+            } else {
+                svg.push_str(&format!(
+                    "<line class=\"{}\"{} x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"{}{}/>\n",
+                    class,
+                    dash,
+                    fmt(x1),
+                    fmt(y1),
+                    fmt(x2),
+                    fmt(y2),
+                    marker_end,
+                    marker_start
+                ));
+                label_x = (x1 + x2) / 2.0;
+                label_y = (y1 + y2) / 2.0;
+            }
         }
         if !edge.label.is_empty() {
-            let mx = (x1 + x2) / 2.0;
-            let my = (y1 + y2) / 2.0;
             let w = edge.label.chars().count() as f64 * 7.0 + 8.0;
             svg.push_str(&format!(
                 "<rect class=\"edge-label-bg\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"18\" rx=\"4\"/>\n",
-                fmt(mx - w / 2.0),
-                fmt(my - 9.0),
+                fmt(label_x - w / 2.0),
+                fmt(label_y - 9.0),
                 fmt(w)
             ));
             svg.push_str(&format!(
                 "<text class=\"edge-label\" x=\"{}\" y=\"{}\">{}</text>\n",
-                fmt(mx),
-                fmt(my),
+                fmt(label_x),
+                fmt(label_y),
                 esc(&edge.label)
             ));
         }

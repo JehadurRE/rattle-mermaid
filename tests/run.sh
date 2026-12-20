@@ -2,7 +2,23 @@
 # Build rattle-mermaid and diff every fixture against its golden SVG.
 set -eu
 cd "$(dirname "$0")/.."
-RATTLE_RUN="${RATTLE_RUN:-$HOME/workspace/rattle-toolchain/rattle-x86_64-linux/bin/rattle-run}"
+
+# Toolchain discovery: $RATTLE_RUN, then PATH, then known rattleup spots.
+if [ -n "${RATTLE_RUN:-}" ]; then
+    :
+elif command -v rattle-run >/dev/null 2>&1; then
+    RATTLE_RUN="$(command -v rattle-run)"
+elif [ -x /workspace/rattle-toolchain/rattle-x86_64-linux/bin/rattle-run ]; then
+    RATTLE_RUN=/workspace/rattle-toolchain/rattle-x86_64-linux/bin/rattle-run
+elif [ -x "$HOME/workspace/rattle-toolchain/rattle-x86_64-linux/bin/rattle-run" ]; then
+    RATTLE_RUN="$HOME/workspace/rattle-toolchain/rattle-x86_64-linux/bin/rattle-run"
+elif [ -x "$HOME/.rattle/bin/rattle-run" ]; then
+    RATTLE_RUN="$HOME/.rattle/bin/rattle-run"
+else
+    echo "error: rattle-run not found; set RATTLE_RUN to its path" >&2
+    exit 1
+fi
+
 mkdir -p build
 "$RATTLE_RUN" --build-only -o build/rattle-mermaid src/main.rt
 fail=0
@@ -19,8 +35,45 @@ for mmd in tests/*.mmd; do
     fi
     rm -f "$out"
 done
+
 # stdin + help smoke checks
 echo 'flowchart LR
     A --> B' | ./build/rattle-mermaid | grep -q '<svg' && echo "ok   stdin"
 ./build/rattle-mermaid --help | grep -q 'USAGE' && echo "ok   --help"
+./build/rattle-mermaid --version | grep -q '0.2.0' && echo "ok   --version"
+
+# Regression: unsupported diagram types are rejected, non-zero, clear stderr
+if printf 'sequenceDiagram\n    A->>B: hi\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
+    echo "FAIL sequenceDiagram accepted"
+    fail=1
+elif grep -q 'only flowchart/graph' /tmp/rm-err.txt; then
+    echo "ok   sequenceDiagram rejected"
+else
+    echo "FAIL sequenceDiagram error message unclear"
+    fail=1
+fi
+for kind in classDiagram pie gantt erDiagram; do
+    if printf '%s\n    A --> B\n' "$kind" | ./build/rattle-mermaid > /dev/null 2>&1; then
+        echo "FAIL $kind accepted"
+        fail=1
+    fi
+done
+echo "ok   other diagram types rejected"
+
+# Regression: & / entities / quoted labels survive intact
+grep -q 'Amp &lt;b&gt; &amp; stuff' tests/parser.svg && echo "ok   entity label"
+grep -q 'Quoted \[brackets\] and (parens)' tests/parser.svg && echo "ok   quoted label"
+
+# Regression: --x / --o render real cross/circle markers
+grep -q 'marker-end="url(#cross)"' tests/markers.svg && echo "ok   cross marker"
+grep -q 'marker-end="url(#circle)"' tests/markers.svg && echo "ok   circle marker"
+
+# Regression: opposite edges are separate paths, labels apart (labels fixture)
+paths=$(grep -c '<path class="edge"' tests/labels.svg || true)
+if [ "$paths" -ge 2 ]; then echo "ok   parallel/back edges routed as paths"; else
+    echo "FAIL parallel edges not separated"; fail=1; fi
+
+# Benchmark fixture renders
+./build/rattle-mermaid benchmarks/big221.mmd | grep -q '<svg' && echo "ok   big221 benchmark fixture"
+
 exit $fail

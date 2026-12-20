@@ -11,7 +11,8 @@ rattle-mermaid: Mermaid flowchart -> SVG renderer, 100% Rattle, zero deps.
   for f in tests/*.mmd examples/*.mmd; do ./build/rattle-mermaid "$f" -o "${f%.mmd}.svg"; done
   then review the diff before committing.
 - Never claim proved/verified builds unless a proved build actually ran.
-  Current builds are unproved (`rattle-run` says so).
+  Default/release builds are unproved; a --proved build of v0.1 was verified
+  on JR's box 20 Dec 2026 (exit 0, zero proof errors, 7.395 s, ~1.4 GiB).
 - Benchmarks in README must be measured, never estimated. Say "not measured"
   when something was not measured.
 
@@ -22,11 +23,14 @@ rattle-mermaid: Mermaid flowchart -> SVG renderer, 100% Rattle, zero deps.
   Upstream: https://github.com/anthropics/rattle
 - Build: `bin/rattle-run --build-only -o build/rattle-mermaid src/main.rt`
   (`--release` for optimized). `RATTLE_RUN` env overrides the path in tests.
-- Test: `./tests/run.sh` (builds, diffs goldens, stdin/help smoke checks).
+- Test: `./tests/run.sh` (builds, diffs goldens, regression checks).
+  Toolchain discovery: $RATTLE_RUN, PATH, /workspace/rattle-toolchain/...,
+  $HOME/workspace/rattle-toolchain/....
 
 ## Layout of the code (src/main.rt)
 - CLI parsing in `main`, then `parse` (statements -> Diagram),
   `parse_node` / `parse_edge` / `parse_chain2`, `layout`
   (longest-path layers), `render` (SVG string), `edge_points`.
 - Unsupported Mermaid features should be accepted-and-ignored where safe
-  (directives) or documented in README "Honest limits".
+  (directives) or documented in README "Honest limits". Non-flowchart
+  diagram types are rejected with a clear error.

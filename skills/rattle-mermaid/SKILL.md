@@ -28,19 +28,22 @@ cat diagram.mmd | ./build/rattle-mermaid -o diagram.svg
 ./build/rattle-mermaid --help
 ```
 
-Exit code is non-zero with a message on stderr for unreadable input or input
-with no flowchart nodes.
+Exit code is non-zero with a message on stderr for unreadable input, input
+with no flowchart nodes, or a non-flowchart diagram type
+(`sequenceDiagram`, `classDiagram`, `pie`, … — only `flowchart`/`graph`
+are supported).
 
 ## Supported
 
 `flowchart`/`graph` with TD/TB/BT/LR/RL; shapes `[]`, `()`, `([])`, `{}`,
 `(())`, `>]`, `{{}}`, `[[]]`, `[()]`; edges `-->`, `---`, `-.->`, `==>`,
-`--x`, `<-->`; labels `-->|x|` and `-- x -->`; chains `A --> B --> C`;
+`--x` (cross), `--o` (circle), `<-->`; labels `-->|x|` and `-- x -->`; chains `A --> B --> C`;
 `A & B --> C`; `subgraph id [Title]` … `end`; `%%` comments; `<br>` in
 labels. Output is deterministic (byte-identical for identical input).
 
 ## Limits
 
-Flowcharts only (no sequence/class/state diagrams), no classDef/style
-theming, straight-line edges, nested subgraphs draw only the innermost
-group. See README "Honest limits".
+Flowcharts only (other diagram types are rejected), no classDef/style
+theming, nested subgraphs draw only the innermost group. Opposite/parallel
+edges bow apart, back-edges route around the side. See README
+"Honest limits".

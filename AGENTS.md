@@ -13,8 +13,8 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (flowchart, sequence, class, st
 - Never claim proved/verified builds unless a proved build actually ran.
   Default/release builds are unproved. Current version: 0.3.0. A --proved
   build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
-  22.983 s, 2.63 GB peak RSS, 973,360-byte binary, main.verdict
-  generated, on the 8,713-line 10-diagram codebase).
+  19.63 s, 2.56 GiB peak RSS, 994,224-byte binary, main.verdict
+  generated, on the 9,097-line 10-diagram codebase).
 - Benchmarks in README must be measured, never estimated. Say "not measured"
   when something was not measured.
 

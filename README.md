@@ -63,9 +63,9 @@ More flowchart examples: [pipeline](examples/pipeline.svg) ·
 |  | Original mermaid-cli | rattle-mermaid |
 |---|---|---|
 | Runtime | Node.js + Puppeteer + headless Chromium | One static native binary |
-| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 1,161,440 bytes (1.16 MB) default / 1,483,072 bytes (1.48 MB) release static-pie binary, zero dynamic deps (v0.3.0, JR-verified 20 Dec 2026) |
-| Cold start, basic chart | 1,227 ms median of 8 (mermaid-cli 12.2.0, JR-verified 20 Dec 2026) | 0.7 ms median of 8 (~1,750× faster) |
-| 221-node chart | 1,991 ms median of 8 (JR-verified 20 Dec 2026) | 2.44 ms median of 8 (~820× faster); peak RSS 5.8 MB vs mmdc 253 MB |
+| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 1,186,408 bytes (1.19 MB) default / 1,499,784 bytes (1.50 MB) release static-pie binary, zero dynamic deps (v0.3.0, JR-verified 20 Dec 2026) |
+| Cold start, basic chart | 1,253 ms median of 8 (mermaid-cli 12.2.0, JR-verified 20 Dec 2026) | 0.5 ms median of 8 (~2,500× faster) |
+| 221-node chart | 2,004 ms median of 8 (JR-verified 20 Dec 2026) | 3.2 ms median of 8 (~626× faster); peak RSS 5.8 MB vs mmdc 253 MB |
 | Output | SVG from a browser DOM | Deterministic, byte-identical SVG, golden-test friendly |
 | Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.3.0 (JR, 20 Dec 2026, exit 0, zero proof errors) |
 | Diagram coverage | Full Mermaid | 10 types (see matrix) — honest subset |
@@ -82,7 +82,7 @@ stale screenshots.
 
 Grab the static x86-64 Linux binary from
 [GitHub Releases](https://github.com/JehadurRE/rattle-mermaid/releases)
-(v0.2.1 is the latest published release; v0.3.0 adds the diagram types
+(v0.3.0 is the latest published release, with all ten diagram types
 above), verify it against `SHA256SUMS.txt`, then:
 
 ```bash
@@ -195,16 +195,16 @@ diagram type; slicing happens only at ASCII delimiters.
 ## Benchmarks (measured)
 
 All v0.3.0 numbers below were measured and verified by JR on
-20 Dec 2026, on the 8,713-line, 10-diagram codebase, with the rattleup
+20 Dec 2026, on the 9,097-line, 10-diagram codebase, with the rattleup
 prebuilt toolchain.
 
 Builds:
 
 | Build | Wall time | Peak RSS | Binary | Format |
 |---|---|---|---|---|
-| Default | 0.11 s | 113,328 KB | 1,161,440 bytes (1.16 MB) | static-pie |
-| `--release` | 1.412 s | 517,988 KB | 1,483,072 bytes (1.48 MB) | static-pie |
-| `--proved` | 22.983 s | 2,634,176 KB (2.63 GB) | 973,360 bytes (973 KB) | static-pie |
+| Default | 0.13 s | 115 MiB | 1,186,408 bytes (1.19 MB) | static-pie |
+| `--release` | 1.01 s | 515 MiB | 1,499,784 bytes (1.50 MB) | static-pie |
+| `--proved` | 19.63 s | 2.56 GiB | 994,224 bytes (994 KB) | static-pie |
 
 The proved build exited 0 with zero proof errors and generated
 `main.verdict` — Rattle verified memory safety of the whole v0.3.0
@@ -214,10 +214,11 @@ Cold start vs mermaid-cli 12.2.0 (median of 8 runs):
 
 | Input | rattle-mermaid | mermaid-cli (`mmdc`) | Speedup |
 |---|---|---|---|
-| `examples/basic.mmd` | 0.7 ms | 1,227 ms | ~1,750× |
-| `examples/er.mmd` | 0.74 ms | 1,348 ms | ~1,810× |
-| `examples/class.mmd` | 0.84 ms | 1,393 ms | ~1,660× |
-| `benchmarks/big221.mmd` | 2.44 ms | 1,991 ms | ~820× |
+| `examples/basic.mmd` | 0.5 ms | 1,253 ms | ~2,500× |
+| `examples/er.mmd` | 0.7 ms | 1,299 ms | ~1,850× |
+| `examples/class.mmd` | 0.6 ms | 1,386 ms | ~2,300× |
+| `examples/sequence.mmd` | 0.6 ms | 901.9 ms | ~1,500× |
+| `benchmarks/big221.mmd` | 3.2 ms | 2,004 ms | ~626× |
 
 Peak RSS: rattle-mermaid 5.8 MB vs mmdc 253 MB. The 221-node fixture
 is `benchmarks/big221.mmd` (generator: `benchmarks/generate_big221.py`).
@@ -247,7 +248,7 @@ classDef/nested subgraph, pie percentages, UTF-8, markers).
 ## Project layout
 
 ```
-src/main.rt                  the whole renderer, 100% Rattle (~8,700 lines)
+src/main.rt                  the whole renderer, 100% Rattle (9,097 lines)
 examples/*.mmd, *.svg        example inputs and their rendered output
 tests/*.mmd, *.svg           golden fixtures (all diagram types)
 tests/run.sh                 build + golden diff + regression checks

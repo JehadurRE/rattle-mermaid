@@ -1,0 +1,16 @@
+gitGraph
+    commit id: "init"
+    commit id: "setup" tag: "v0.1"
+    branch feature
+    checkout feature
+    commit id: "feat-a"
+    commit id: "feat-b" type: HIGHLIGHT
+    checkout main
+    commit id: "hotfix" type: REVERSE
+    merge feature tag: "v0.2"
+    branch release
+    checkout release
+    commit id: "rc1" tag: "v1.0-rc"
+    switch main
+    cherry-pick id: "rc1"
+    commit id: "ship" tag: "v1.0"

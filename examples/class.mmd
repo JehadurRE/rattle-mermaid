@@ -1,0 +1,42 @@
+classDiagram
+    direction TD
+    class Animal {
+        <<abstract>>
+        +String name
+        #int age
+        -String secret$
+        ~float weight*
+        +makeSound()* void
+        +move() void
+    }
+    class Dog {
+        +String breed
+        +bark() void
+    }
+    class Cat
+    class Owner {
+        +String name
+        +List~Animal~ pets
+        +adopt(animal) void
+    }
+    class Vet <<service>>
+    class Payable {
+        <<interface>>
+        +pay(amount) bool
+    }
+    class Kennel
+    class Fish["মাছ Fish"] { +swim() void }
+    Animal <|-- Dog
+    Animal <|-- Cat : is a
+    Animal <|-- Fish
+    Owner "1" *-- "many" Dog : owns
+    Owner "1" o-- "0..*" Cat : feeds
+    Dog --> Vet : visits
+    Cat ..> Vet : checkup
+    Dog ..|> Payable
+    Kennel -- Dog : houses
+    Cat .. Dog : rivals
+    Dog : +fetch() void
+    Cat : +String color
+    note for Animal "Base class for all pets"
+    note "Kennel capacity is limited"

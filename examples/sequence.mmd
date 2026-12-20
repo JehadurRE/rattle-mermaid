@@ -1,0 +1,50 @@
+sequenceDiagram
+    autonumber
+    box rgb(238,242,255) People
+        actor User as End User
+        participant Web as Web App
+    end
+    participant API as API Server
+    participant DB
+    Cache->>Web: Warm up cache
+    User->>+Web: Open dashboard — বাংলা
+    Web->>API: GET /items
+    activate API
+    API->>DB: Query rows
+    DB-->>API: Rows
+    deactivate API
+    Web->>Web: Render cache check
+    Note right of Web: Cached for 60s
+    Note left of User: Starts here
+    Note over Web,API: TLS connection
+    Note over DB: Primary store
+    Web<<->>API: Handshake
+    alt Cache hit
+        Web-->>User: Fast response
+    else Cache miss
+        Web->>API: Fetch fresh data
+        API-->>Web: Fresh data
+    end
+    opt Notifications on
+        Web-)User: Push update
+    end
+    loop Every minute
+        Web->API: Poll status
+        API-->Web: Status line
+    end
+    par Audit trail
+        Web->>DB: Write audit log
+    and Metrics
+        Web--xDB: Metrics sink down
+    end
+    critical Payment
+        User->>Web: Pay now
+        Web-xUser: Card declined
+    option Retry
+        User->>Web: Retry payment
+    end
+    break Session expired
+        Web-->>-User: Please log in again
+    end
+    API--)Web: Async callback
+    API-oWeb: Heartbeat

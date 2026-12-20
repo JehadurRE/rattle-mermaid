@@ -1,6 +1,6 @@
 # AGENTS.md
 
-rattle-mermaid: Mermaid flowchart -> SVG renderer, 100% Rattle, zero deps.
+rattle-mermaid: Mermaid diagrams -> SVG renderer (flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline), 100% Rattle, zero deps.
 
 ## Rules
 - The renderer stays 100% Rattle in `src/main.rt` (Rust dialect,
@@ -13,7 +13,7 @@ rattle-mermaid: Mermaid flowchart -> SVG renderer, 100% Rattle, zero deps.
 - Never claim proved/verified builds unless a proved build actually ran.
   Default/release builds are unproved; a --proved build of v0.2.0 was
   verified on JR's box 20 Dec 2026 (exit 0, zero proof errors, 10.350 s,
-  1.44 GB peak RSS, 403,376-byte binary). Current version: 0.2.1.
+  1.44 GB peak RSS, 403,376-byte binary). Current version: 0.3.0. A --proved build of v0.3.0 has NOT been run yet (JR verifies before tagging).
 - Benchmarks in README must be measured, never estimated. Say "not measured"
   when something was not measured.
 
@@ -33,5 +33,10 @@ rattle-mermaid: Mermaid flowchart -> SVG renderer, 100% Rattle, zero deps.
   `parse_node` / `parse_edge` / `parse_chain2`, `layout`
   (longest-path layers), `render` (SVG string), `edge_points`.
 - Unsupported Mermaid features should be accepted-and-ignored where safe
-  (directives) or documented in README "Honest limits". Non-flowchart
-  diagram types are rejected with a clear error.
+  (directives) or documented in README "Honest limits" / compatibility
+  matrix. Unsupported diagram types are rejected with a clear error.
+- dispatch_diagram routes on the first keyword to render_sequence /
+  render_class / render_state / render_er / render_pie / render_gantt /
+  render_gitgraph / render_mindmap / render_timeline; flowchart is the
+  fallback parse+render path. Helper prefixes: seq_/cls_/st_/er_/pie_/
+  gt_/gg_/mm_/tl_. Shared helpers: esc, fmt, clean_label.

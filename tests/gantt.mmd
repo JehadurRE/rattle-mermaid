@@ -1,0 +1,14 @@
+gantt
+    title Product Launch Plan
+    dateFormat YYYY-MM-DD
+    axisFormat %b %d
+    section Research
+    Market survey      :done, survey, 2026-01-05, 14d
+    User interviews    :active, interviews, after survey, 2w
+    section Build
+    Core engine        :crit, engine, 2026-01-20, 2026-02-27
+    Bangla UI polish   :ui, after engine, 10d
+    Beta milestone     :milestone, beta, after ui, 0d
+    Hardening sprint   :active, harden, after beta, 72h
+    section Launch
+    Launch day         :milestone, crit, launch, 2026-03-20, 0d

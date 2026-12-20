@@ -1,0 +1,35 @@
+erDiagram
+    CUSTOMER ||--o{ ORDER : places
+    ORDER ||--|{ LINE-ITEM : contains
+    PRODUCT ||--o{ LINE-ITEM : "ordered in"
+    CUSTOMER |o--|| ADDRESS : "lives at"
+    CUSTOMER }o..o{ PRODUCT : wishlist
+    DELIVERY }|--|| ORDER : delivers
+    CUSTOMER {
+        string name
+        string custNumber PK
+        string sector UK "business sector"
+    }
+    ORDER {
+        int orderNumber PK
+        string deliveryAddress
+        string custNumber FK
+    }
+    LINE-ITEM {
+        int orderNumber PK, FK
+        int productId PK, FK
+        int quantity
+    }
+    PRODUCT {
+        int productId PK
+        string title "বাংলা নাম"
+        float price
+    }
+    ADDRESS {
+        string street
+        string city
+    }
+    DELIVERY {
+        int deliveryId PK
+        date shippedOn
+    }

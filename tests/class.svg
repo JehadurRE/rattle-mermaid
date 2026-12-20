@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 688.4 594" width="100%" height="100%" role="img">
+<style>
+.cls-box{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
+.cls-name{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.cls-ann{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;font-style:italic;fill:#4338ca;text-anchor:middle;dominant-baseline:central}
+.cls-member{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;fill:#1e1b4b;dominant-baseline:central}
+.cls-line{stroke:#4f46e5;stroke-width:1.2}
+.cls-edge{stroke:#64748b;stroke-width:1.5;fill:none}
+.cls-edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.cls-card{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;font-weight:600;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.cls-note{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#713f12;dominant-baseline:central}
+.cls-note-link{stroke:#ca8a04;stroke-width:1.2;stroke-dasharray:5 4;fill:none}
+</style>
+<defs><marker id="cls-triangle" viewBox="0 0 20 16" refX="19" refY="8" markerWidth="20" markerHeight="16" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M19,8 L1,1 L1,15 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/></marker><marker id="cls-diamond-filled" viewBox="0 0 24 14" refX="23" refY="7" markerWidth="24" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M23,7 L12,1 L1,7 L12,13 Z" fill="#334155" stroke="#334155" stroke-width="1.2"/></marker><marker id="cls-diamond-hollow" viewBox="0 0 24 14" refX="23" refY="7" markerWidth="24" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M23,7 L12,1 L1,7 L12,13 Z" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/></marker><marker id="cls-arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M11,5 L1,1 L1,9 Z" fill="#64748b"/></marker><marker id="cls-circle" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><circle cx="6" cy="6" r="4.5" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/></marker></defs>
+<rect x="0" y="0" width="688.4" height="594" fill="#ffffff"/>
+<path class="cls-edge" d="M 113.6 198 L 96.7 274" marker-start="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 184.1 198 L 242.3 297" marker-start="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 212.6 147.3 L 544.4 298.6" marker-start="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 284.3 163 L 146.2 276" marker-start="url(#cls-diamond-filled)"/>
+<path class="cls-edge" d="M 326.5 163 L 271.3 297" marker-start="url(#cls-diamond-hollow)"/>
+<path class="cls-edge" d="M 146.2 361.6 L 304.7 454" marker-end="url(#cls-arrow)"/>
+<path class="cls-edge" stroke-dasharray="6 4" d="M 275.6 355 L 331.3 454" marker-end="url(#cls-arrow)"/>
+<path class="cls-edge" stroke-dasharray="6 4" d="M 146.2 298.3 L 483.2 145.4" marker-end="url(#cls-triangle)"/>
+<path class="cls-edge" d="M 372.4 326 L 146.2 326"/>
+<path class="cls-edge" stroke-dasharray="6 4" d="M 198.2 326 L 146.2 326"/>
+<line class="cls-note-link" x1="212.6" y1="111" x2="252.6" y2="41"/>
+<rect class="cls-box" x="53.4" y="24" width="159.2" height="174" rx="4"/>
+<text class="cls-ann" x="133" y="37">&lt;&lt;abstract&gt;&gt;</text>
+<text class="cls-name" font-style="italic" x="133" y="56">Animal</text>
+<line class="cls-line" x1="53.4" y1="70" x2="212.6" y2="70"/>
+<text class="cls-member" x="63.4" y="84">+String name</text>
+<text class="cls-member" x="63.4" y="102">#int age</text>
+<text class="cls-member" x="63.4" y="120">-String secret$</text>
+<text class="cls-member" x="63.4" y="138">~float weight*</text>
+<line class="cls-line" x1="53.4" y1="152" x2="212.6" y2="152"/>
+<text class="cls-member" x="63.4" y="166">+makeSound()* void</text>
+<text class="cls-member" x="63.4" y="184">+move() void</text>
+<rect class="cls-box" x="24" y="274" width="122.2" height="104" rx="4"/>
+<text class="cls-name" x="85.1" y="289">Dog</text>
+<line class="cls-line" x1="24" y1="304" x2="146.2" y2="304"/>
+<text class="cls-member" x="34" y="318">+String breed</text>
+<line class="cls-line" x1="24" y1="332" x2="146.2" y2="332"/>
+<text class="cls-member" x="34" y="346">+bark() void</text>
+<text class="cls-member" x="34" y="364">+fetch() void</text>
+<rect class="cls-box" x="198.2" y="297" width="122.2" height="58" rx="4"/>
+<text class="cls-name" x="259.3" y="312">Cat</text>
+<line class="cls-line" x1="198.2" y1="327" x2="320.4" y2="327"/>
+<text class="cls-member" x="208.2" y="341">+String color</text>
+<rect class="cls-box" x="264.6" y="59" width="166.6" height="104" rx="4"/>
+<text class="cls-name" x="347.9" y="74">Owner</text>
+<line class="cls-line" x1="264.6" y1="89" x2="431.2" y2="89"/>
+<text class="cls-member" x="274.6" y="103">+String name</text>
+<text class="cls-member" x="274.6" y="121">+List&lt;Animal&gt; pets</text>
+<line class="cls-line" x1="264.6" y1="135" x2="431.2" y2="135"/>
+<text class="cls-member" x="274.6" y="149">+adopt(animal) void</text>
+<rect class="cls-box" x="284.2" y="454" width="120" height="46" rx="4"/>
+<text class="cls-ann" x="344.2" y="467">&lt;&lt;service&gt;&gt;</text>
+<text class="cls-name" x="344.2" y="486">Vet</text>
+<rect class="cls-box" x="483.2" y="60" width="151.8" height="102" rx="4"/>
+<text class="cls-ann" x="559.1" y="73">&lt;&lt;interface&gt;&gt;</text>
+<text class="cls-name" font-style="italic" x="559.1" y="92">Payable</text>
+<line class="cls-line" x1="483.2" y1="106" x2="635" y2="106"/>
+<line class="cls-line" x1="483.2" y1="134" x2="635" y2="134"/>
+<text class="cls-member" x="493.2" y="148">+pay(amount) bool</text>
+<rect class="cls-box" x="372.4" y="311" width="120" height="30" rx="4"/>
+<text class="cls-name" x="432.4" y="326">Kennel</text>
+<rect class="cls-box" x="544.4" y="283" width="120" height="86" rx="4"/>
+<text class="cls-name" x="604.4" y="298">মাছ Fish</text>
+<line class="cls-line" x1="544.4" y1="313" x2="664.4" y2="313"/>
+<line class="cls-line" x1="544.4" y1="341" x2="664.4" y2="341"/>
+<text class="cls-member" x="554.4" y="355">+swim() void</text>
+<path d="M 252.6 24 L 425.6 24 L 437.6 36 L 437.6 58 L 252.6 58 Z" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
+<path d="M 425.6 24 L 425.6 36 L 437.6 36" fill="none" stroke="#ca8a04" stroke-width="1.2"/>
+<text class="cls-note" x="262.6" y="42">Base class for all pets</text>
+<path d="M 24 536 L 218 536 L 230 548 L 230 570 L 24 570 Z" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
+<path d="M 218 536 L 218 548 L 230 548" fill="none" stroke="#ca8a04" stroke-width="1.2"/>
+<text class="cls-note" x="34" y="554">Kennel capacity is limited</text>
+<rect x="194.2" y="238.5" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="213.2" y="247.5">is a</text>
+<rect x="196.3" y="210.5" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="215.3" y="219.5">owns</text>
+<rect x="248.3" y="159.8" width="17" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="256.8" y="168.8">1</text>
+<rect x="138.3" y="241.1" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="157.3" y="250.1">many</text>
+<rect x="276.4" y="221" width="45" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="298.9" y="230">feeds</text>
+<rect x="298.2" y="167.8" width="17" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="306.7" y="176.8">1</text>
+<rect x="248" y="264.3" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-card" x="267" y="273.3">0..*</text>
+<rect x="199.5" y="398.8" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="225.5" y="407.8">visits</text>
+<rect x="273.9" y="395.5" width="59" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="303.4" y="404.5">checkup</text>
+<rect x="233.3" y="317" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="259.3" y="326">houses</text>
+<rect x="146.2" y="317" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="cls-edge-label" x="172.2" y="326">rivals</text>
+</svg>

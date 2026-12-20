@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 882.6 506" width="100%" height="100%" role="img">
+<style>
+.er-box{fill:#ffffff;stroke:#4f46e5;stroke-width:1.5}
+.er-head{fill:#eef2ff}
+.er-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;font-weight:700;fill:#3730a3;text-anchor:middle;dominant-baseline:central}
+.er-type{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#64748b;dominant-baseline:central}
+.er-name{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;fill:#1e1b4b;dominant-baseline:central}
+.er-key{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;font-weight:700;fill:#4f46e5;text-anchor:end;dominant-baseline:central}
+.er-comment{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;font-style:italic;fill:#94a3b8;dominant-baseline:central}
+.er-rel{stroke:#64748b;stroke-width:1.5;fill:none}
+.er-rel-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.er-rel-label-bg{fill:#ffffff;opacity:0.9}
+</style>
+<rect x="0" y="0" width="882.6" height="506" fill="#ffffff"/>
+<line class="er-rel" x1="286.2" y1="84" x2="382.2" y2="84"/>
+<line class="er-rel" x1="569.2" y1="84" x2="665.2" y2="84"/>
+<line class="er-rel" x1="565.9" y1="264" x2="665.2" y2="84"/>
+<line class="er-rel" x1="158.1" y1="138" x2="475.7" y2="390"/>
+<line class="er-rel" stroke-dasharray="6 4" x1="286.2" y1="84" x2="385.5" y2="264"/>
+<line class="er-rel" x1="243.1" y1="264" x2="382.2" y2="84"/>
+<rect class="er-box" x="30" y="30" width="256.2" height="108" rx="8"/>
+<path class="er-head" d="M 31 38 h 254.2 v 26 h -254.2 z"/>
+<rect class="er-head" x="31" y="31" width="254.2" height="8" rx="7"/>
+<line x1="30" y1="64" x2="286.2" y2="64" stroke="#4f46e5" stroke-width="1.2"/>
+<text class="er-title" x="158.1" y="47">CUSTOMER</text>
+<text class="er-type" x="42" y="77">string</text>
+<text class="er-name" x="94" y="77">name</text>
+<rect x="31" y="88" width="254.2" height="22" fill="#f5f7ff"/>
+<text class="er-type" x="42" y="99">string</text>
+<text class="er-name" x="94" y="99">custNumber</text>
+<text class="er-key" x="274.2" y="99">PK</text>
+<text class="er-type" x="42" y="121">string</text>
+<text class="er-name" x="94" y="121">sector</text>
+<text class="er-comment" x="146.4" y="121">business sector</text>
+<text class="er-key" x="274.2" y="121">UK</text>
+<rect class="er-box" x="382.2" y="30" width="187" height="108" rx="8"/>
+<path class="er-head" d="M 383.2 38 h 185 v 26 h -185 z"/>
+<rect class="er-head" x="383.2" y="31" width="185" height="8" rx="7"/>
+<line x1="382.2" y1="64" x2="569.2" y2="64" stroke="#4f46e5" stroke-width="1.2"/>
+<text class="er-title" x="475.7" y="47">ORDER</text>
+<text class="er-type" x="394.2" y="77">int</text>
+<text class="er-name" x="446.2" y="77">orderNumber</text>
+<text class="er-key" x="557.2" y="77">PK</text>
+<rect x="383.2" y="88" width="185" height="22" fill="#f5f7ff"/>
+<text class="er-type" x="394.2" y="99">string</text>
+<text class="er-name" x="446.2" y="99">deliveryAddress</text>
+<text class="er-type" x="394.2" y="121">string</text>
+<text class="er-name" x="446.2" y="121">custNumber</text>
+<text class="er-key" x="557.2" y="121">FK</text>
+<rect class="er-box" x="665.2" y="30" width="187.4" height="108" rx="8"/>
+<path class="er-head" d="M 666.2 38 h 185.4 v 26 h -185.4 z"/>
+<rect class="er-head" x="666.2" y="31" width="185.4" height="8" rx="7"/>
+<line x1="665.2" y1="64" x2="852.6" y2="64" stroke="#4f46e5" stroke-width="1.2"/>
+<text class="er-title" x="758.9" y="47">LINE-ITEM</text>
+<text class="er-type" x="677.2" y="77">int</text>
+<text class="er-name" x="708.2" y="77">orderNumber</text>
+<text class="er-key" x="840.6" y="77">PK FK</text>
+<rect x="666.2" y="88" width="185.4" height="22" fill="#f5f7ff"/>
+<text class="er-type" x="677.2" y="99">int</text>
+<text class="er-name" x="708.2" y="99">productId</text>
+<text class="er-key" x="840.6" y="99">PK FK</text>
+<text class="er-type" x="677.2" y="121">int</text>
+<text class="er-name" x="708.2" y="121">quantity</text>
+<rect class="er-box" x="385.5" y="210" width="180.4" height="108" rx="8"/>
+<path class="er-head" d="M 386.5 218 h 178.4 v 26 h -178.4 z"/>
+<rect class="er-head" x="386.5" y="211" width="178.4" height="8" rx="7"/>
+<line x1="385.5" y1="244" x2="565.9" y2="244" stroke="#4f46e5" stroke-width="1.2"/>
+<text class="er-title" x="475.7" y="227">PRODUCT</text>
+<text class="er-type" x="397.5" y="257">int</text>
+<text class="er-name" x="449.5" y="257">productId</text>
+<text class="er-key" x="553.9" y="257">PK</text>
+<rect x="386.5" y="268" width="178.4" height="22" fill="#f5f7ff"/>
+<text class="er-type" x="397.5" y="279">string</text>
+<text class="er-name" x="449.5" y="279">title</text>
+<text class="er-comment" x="494.5" y="279">বাংলা নাম</text>
+<text class="er-type" x="397.5" y="301">float</text>
+<text class="er-name" x="449.5" y="301">price</text>
+<rect class="er-box" x="390.7" y="390" width="170" height="86" rx="8"/>
+<path class="er-head" d="M 391.7 398 h 168 v 26 h -168 z"/>
+<rect class="er-head" x="391.7" y="391" width="168" height="8" rx="7"/>
+<line x1="390.7" y1="424" x2="560.7" y2="424" stroke="#4f46e5" stroke-width="1.2"/>
+<text class="er-title" x="475.7" y="407">ADDRESS</text>
+<text class="er-type" x="402.7" y="437">string</text>
+<text class="er-name" x="454.7" y="437">street</text>
+<rect x="391.7" y="448" width="168" height="22" fill="#f5f7ff"/>
+<text class="er-type" x="402.7" y="459">string</text>
+<text class="er-name" x="454.7" y="459">city</text>
+<rect class="er-box" x="73.1" y="221" width="170" height="86" rx="8"/>
+<path class="er-head" d="M 74.1 229 h 168 v 26 h -168 z"/>
+<rect class="er-head" x="74.1" y="222" width="168" height="8" rx="7"/>
+<line x1="73.1" y1="255" x2="243.1" y2="255" stroke="#4f46e5" stroke-width="1.2"/>
+<text class="er-title" x="158.1" y="238">DELIVERY</text>
+<text class="er-type" x="85.1" y="268">int</text>
+<text class="er-name" x="123.1" y="268">deliveryId</text>
+<text class="er-key" x="231.1" y="268">PK</text>
+<rect x="74.1" y="279" width="168" height="22" fill="#f5f7ff"/>
+<text class="er-type" x="85.1" y="290">date</text>
+<text class="er-name" x="123.1" y="290">shippedOn</text>
+<line x1="293.2" y1="76" x2="293.2" y2="92" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="300.2" y1="76" x2="300.2" y2="92" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="367.2" y1="84" x2="381.2" y2="92" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="367.2" y1="84" x2="381.2" y2="84" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="367.2" y1="84" x2="381.2" y2="76" stroke="#4f46e5" stroke-width="1.8"/>
+<circle cx="356.2" cy="84" r="5" fill="#ffffff" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="576.2" y1="76" x2="576.2" y2="92" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="583.2" y1="76" x2="583.2" y2="92" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="642.2" y1="92" x2="642.2" y2="76" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="650.2" y1="84" x2="664.2" y2="92" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="650.2" y1="84" x2="664.2" y2="84" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="650.2" y1="84" x2="664.2" y2="76" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="562.3" y1="254" x2="576.3" y2="261.7" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="565.7" y1="247.9" x2="579.7" y2="255.6" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="658" y1="97.1" x2="671.7" y2="88.7" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="658" y1="97.1" x2="664.7" y2="84.9" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="658" y1="97.1" x2="657.7" y2="81" stroke="#4f46e5" stroke-width="1.8"/>
+<circle cx="652.6" cy="106.8" r="5" fill="#ffffff" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="168.6" y1="136.1" x2="158.6" y2="148.6" stroke="#4f46e5" stroke-width="1.8"/>
+<circle cx="173" cy="149.8" r="5" fill="#ffffff" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="465.2" y1="391.9" x2="475.2" y2="379.4" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="459.8" y1="387.6" x2="469.7" y2="375" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="293.4" y1="97.1" x2="293.7" y2="81" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="293.4" y1="97.1" x2="286.7" y2="84.9" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="293.4" y1="97.1" x2="279.7" y2="88.7" stroke="#4f46e5" stroke-width="1.8"/>
+<circle cx="298.8" cy="106.8" r="5" fill="#ffffff" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="378.3" y1="250.9" x2="378" y2="267" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="378.3" y1="250.9" x2="385" y2="263.1" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="378.3" y1="250.9" x2="392" y2="259.3" stroke="#4f46e5" stroke-width="1.8"/>
+<circle cx="372.9" cy="241.2" r="5" fill="#ffffff" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="250.8" y1="240.9" x2="263.5" y2="250.7" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="252.3" y1="252.1" x2="237.4" y2="258.3" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="252.3" y1="252.1" x2="243.7" y2="263.2" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="252.3" y1="252.1" x2="250" y2="268.1" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="384.2" y1="94.4" x2="371.6" y2="84.6" stroke="#4f46e5" stroke-width="1.8"/>
+<line x1="380" y1="100" x2="367.3" y2="90.2" stroke="#4f46e5" stroke-width="1.8"/>
+<rect class="er-rel-label-bg" x="292.8" y="85.5" width="54" height="19" rx="4"/>
+<text class="er-rel-label" x="319.8" y="95">places</text>
+<rect class="er-rel-label-bg" x="583.2" y="85.5" width="68" height="19" rx="4"/>
+<text class="er-rel-label" x="617.2" y="95">contains</text>
+<rect class="er-rel-label-bg" x="599.1" y="142.8" width="82" height="19" rx="4"/>
+<text class="er-rel-label" x="640.1" y="152.3">ordered in</text>
+<rect class="er-rel-label-bg" x="228.4" y="225.3" width="68" height="19" rx="4"/>
+<text class="er-rel-label" x="262.4" y="234.8">lives at</text>
+<rect class="er-rel-label-bg" x="292.2" y="169.8" width="68" height="19" rx="4"/>
+<text class="er-rel-label" x="326.2" y="179.3">wishlist</text>
+<rect class="er-rel-label-bg" x="308.2" y="144.2" width="68" height="19" rx="4"/>
+<text class="er-rel-label" x="342.2" y="153.7">delivers</text>
+</svg>

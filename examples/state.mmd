@@ -1,0 +1,35 @@
+stateDiagram-v2
+    direction TD
+    [*] --> Idle
+    Idle --> Running : start
+    Running --> Paused : pause
+    Paused --> Running : resume
+    Running --> [*] : stop
+    state "Waiting for input" as Waiting
+    Idle --> Waiting : wait
+    Waiting --> Idle : ready
+    state Active {
+        [*] --> Heating
+        Heating --> Cooling : hot
+        Cooling --> Heating : cold
+        Cooling --> [*]
+    }
+    Running --> Active : engage
+    Active --> Idle : done
+    state fork_state <<fork>>
+    state join_state <<join>>
+    state choice_state <<choice>>
+    Idle --> choice_state : decide
+    choice_state --> Running : go
+    choice_state --> Waiting : hold
+    Running --> fork_state
+    fork_state --> Active
+    fork_state --> Paused
+    Paused --> join_state
+    Active --> join_state
+    join_state --> Idle
+    note right of Running : Motor is on
+    note left of Idle
+        Nothing happening
+        yet
+    end note

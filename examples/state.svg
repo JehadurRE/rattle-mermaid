@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 415.2 998" width="100%" height="100%" role="img">
+<style>
+.st-box{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
+.st-composite{fill:#f8fafc;stroke:#4f46e5;stroke-width:1.5}
+.st-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.st-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;font-weight:700;fill:#1e1b4b;dominant-baseline:central}
+.st-ann{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11px;font-style:italic;fill:#4338ca;text-anchor:middle;dominant-baseline:central}
+.st-edge{stroke:#64748b;stroke-width:1.5;fill:none}
+.st-edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.st-note{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#713f12;dominant-baseline:central}
+.st-note-link{stroke:#ca8a04;stroke-width:1.2;stroke-dasharray:5 4;fill:none}
+</style>
+<defs><marker id="st-arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M11,5 L1,1 L1,9 Z" fill="#64748b"/></marker></defs>
+<rect x="0" y="0" width="415.2" height="998" fill="#ffffff"/>
+<rect class="st-composite" x="240" y="520" width="140" height="380" rx="12"/>
+<text class="st-title" x="254" y="539">Active</text>
+<path class="st-edge" d="M 245 42 L 245 106" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 234.5 150 L 151.9 324" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 150.1 367.8 Q 172.8 527.2 159.5 687.8" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 159.5 687.8 Q 172.8 527.2 150.1 367.8" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 150.1 368 L 175.3 432" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 259.4 147.7 Q 302.8 229.5 311.7 321.7" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 311.7 321.7 Q 302.8 229.5 259.4 147.7" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 298.6 580 L 298.6 644" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 306.7 688 Q 324.7 720 306.7 752" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 306.7 752 Q 324.7 720 306.7 688" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 298.6 796 L 298.6 860" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 151.6 368 L 240 558.9" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 288.8 520 L 247.5 150" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 245 150 L 245 214" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 223.1 260 L 162.3 324" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 258.8 260 L 297.4 324" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 172.5 368 L 272.9 439" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 280.6 449 L 288.6 520" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 277.6 449 L 162.6 688" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 159.9 732 L 243.2 964" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 262.3 900 L 246.3 964" marker-end="url(#st-arrow)"/>
+<path class="st-edge" d="M 245 964 L 245 150" marker-end="url(#st-arrow)"/>
+<circle cx="245" cy="33" r="9" fill="#312e81"/>
+<rect class="st-box" x="203" y="106" width="84" height="44" rx="12"/>
+<text class="st-label" x="245" y="128">Idle</text>
+<rect class="st-box" x="98.8" y="324" width="85.2" height="44" rx="12"/>
+<text class="st-label" x="141.4" y="346">Running</text>
+<rect class="st-box" x="110" y="688" width="84" height="44" rx="12"/>
+<text class="st-label" x="152" y="710">Paused</text>
+<circle cx="180" cy="444" r="11" fill="#ffffff" stroke="#312e81" stroke-width="1.8"/>
+<circle cx="180" cy="444" r="6" fill="#312e81"/>
+<rect class="st-box" x="230" y="324" width="161.2" height="44" rx="12"/>
+<text class="st-label" x="310.6" y="346">Waiting for input</text>
+<circle cx="298.6" cy="571" r="9" fill="#312e81"/>
+<rect class="st-box" x="256" y="644" width="85.2" height="44" rx="12"/>
+<text class="st-label" x="298.6" y="666">Heating</text>
+<rect class="st-box" x="256" y="752" width="85.2" height="44" rx="12"/>
+<text class="st-label" x="298.6" y="774">Cooling</text>
+<circle cx="298.6" cy="872" r="11" fill="#ffffff" stroke="#312e81" stroke-width="1.8"/>
+<circle cx="298.6" cy="872" r="6" fill="#312e81"/>
+<rect x="238" y="439" width="84" height="10" rx="4" fill="#312e81"/>
+<rect x="203" y="964" width="84" height="10" rx="4" fill="#312e81"/>
+<polygon class="st-box" points="245,214 268,237 245,260 222,237"/>
+<line class="st-note-link" x1="184" y1="346" x2="220" y2="346"/>
+<path d="M 220 329 L 318 329 L 330 341 L 330 363 L 220 363 Z" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
+<path d="M 318 329 L 318 341 L 330 341" fill="none" stroke="#ca8a04" stroke-width="1.2"/>
+<text class="st-note" x="230" y="347">Motor is on</text>
+<line class="st-note-link" x1="203" y1="128" x2="167" y2="128"/>
+<path d="M 24 103 L 155 103 L 167 115 L 167 153 L 24 153 Z" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.2"/>
+<path d="M 155 103 L 155 115 L 167 115" fill="none" stroke="#ca8a04" stroke-width="1.2"/>
+<text class="st-note" x="34" y="121">Nothing happening</text>
+<text class="st-note" x="34" y="137">yet</text>
+<rect x="170.7" y="228" width="45" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="193.2" y="237">start</text>
+<rect x="141.3" y="518.5" width="45" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="163.8" y="527.5">pause</text>
+<rect x="137.8" y="518.5" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="163.8" y="527.5">resume</text>
+<rect x="143.7" y="391" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="162.7" y="400">stop</text>
+<rect x="275.2" y="223.1" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="294.2" y="232.1">wait</text>
+<rect x="271.7" y="223.1" width="45" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="294.2" y="232.1">ready</text>
+<rect x="300.2" y="711" width="31" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="315.7" y="720">hot</text>
+<rect x="296.7" y="711" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="315.7" y="720">cold</text>
+<rect x="169.8" y="454.4" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="195.8" y="463.4">engage</text>
+<rect x="249.1" y="326" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="268.1" y="335">done</text>
+<rect x="219" y="173" width="52" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="245" y="182">decide</text>
+<rect x="180.7" y="283" width="24" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="192.7" y="292">go</text>
+<rect x="259.1" y="283" width="38" height="18" rx="4" fill="#ffffff" opacity="0.88"/>
+<text class="st-edge-label" x="278.1" y="292">hold</text>
+</svg>

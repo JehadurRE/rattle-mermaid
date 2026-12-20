@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-22 -22 176 700" width="100%" height="100%" role="img">
+<style>
+.node-shape{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
+.node-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.edge{stroke:#64748b;stroke-width:1.5;fill:none}
+.edge-thick{stroke:#334155;stroke-width:3;fill:none}
+.edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.edge-label-bg{fill:#ffffff;opacity:0.85}
+.group-box{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:6 4}
+.group-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="#64748b" stroke-width="1.8"/></marker><marker id="circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.6" fill="#ffffff" stroke="#64748b" stroke-width="1.6"/></marker></defs>
+<rect x="-22" y="-22" width="176" height="700" fill="#ffffff"/>
+<rect class="group-box" style="fill:#fff7ed;stroke:#ea580c;" x="-14" y="196" width="160" height="474" rx="8"/>
+<text class="group-title" x="-6" y="208">Outer System</text>
+<rect class="group-box" x="12" y="442" width="108" height="206" rx="8"/>
+<text class="group-title" x="20" y="454">Inner Core</text>
+<line class="edge" x1="66" y1="72" x2="66" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="66" y1="296" x2="66" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="66" y1="520" x2="66" y2="584" marker-end="url(#arrow)"/>
+<line class="edge" x1="66" y1="408" x2="66" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="66" y1="184" x2="66" y2="248" marker-end="url(#arrow)"/>
+<rect class="node-shape" style="fill:#fee2e2;stroke:#dc2626;" x="28" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" style="fill:#7f1d1d" x="66" y="48">Start</text>
+<rect class="node-shape" style="fill:#dbeafe;stroke:#2563eb;" x="24" y="136" width="84" height="48" rx="4"/>
+<text class="node-label" x="66" y="160">Process</text>
+<rect class="node-shape" x="24" y="248" width="84" height="48" rx="4"/>
+<text class="node-label" x="66" y="272">Gateway</text>
+<rect class="node-shape" x="28" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="66" y="384">Router</text>
+<rect class="node-shape" x="28" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="66" y="496">Deep</text>
+<rect class="node-shape" x="28" y="584" width="76" height="48" rx="4"/>
+<text class="node-label" x="66" y="608">Deeper</text>
+</svg>

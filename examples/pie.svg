@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 567.2 402" width="100%" height="100%" role="img">
+<style>
+.pie-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:20px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.pie-pct{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:700;fill:#ffffff;text-anchor:middle;dominant-baseline:central}
+.pie-pct-out{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;font-weight:600;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.pie-legend{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13.5px;fill:#1e1b4b;dominant-baseline:central}
+</style>
+<rect x="0" y="0" width="567.2" height="402" fill="#ffffff"/>
+<text class="pie-title" x="283.6" y="28">Pets adopted by volunteers</text>
+<path d="M 192 216 L 192 66 A 150 150 0 1 1 43.4 195.3 Z" fill="#4f46e5" stroke="#ffffff" stroke-width="2"/>
+<path d="M 192 216 L 43.4 195.3 A 150 150 0 0 1 138.5 75.9 Z" fill="#06b6d4" stroke="#ffffff" stroke-width="2"/>
+<path d="M 192 216 L 138.5 75.9 A 150 150 0 0 1 165.7 68.3 Z" fill="#f59e0b" stroke="#ffffff" stroke-width="2"/>
+<path d="M 192 216 L 165.7 68.3 A 150 150 0 0 1 192 66 Z" fill="#ec4899" stroke="#ffffff" stroke-width="2"/>
+<text class="pie-pct" x="253.1" y="286.1">77.2%</text>
+<text class="pie-pct" x="119.2" y="158.1">17%</text>
+<text class="pie-pct-out" x="146.6" y="52.2">3%</text>
+<text class="pie-pct-out" x="177.1" y="46.7">2.8%</text>
+<rect x="384" y="166.5" width="15" height="15" rx="3" fill="#4f46e5"/>
+<text class="pie-legend" x="408" y="174">Dogs — 386 (77.2%)</text>
+<rect x="384" y="194.5" width="15" height="15" rx="3" fill="#06b6d4"/>
+<text class="pie-legend" x="408" y="202">Cats — 85 (17%)</text>
+<rect x="384" y="222.5" width="15" height="15" rx="3" fill="#f59e0b"/>
+<text class="pie-legend" x="408" y="230">Rats — 15 (3%)</text>
+<rect x="384" y="250.5" width="15" height="15" rx="3" fill="#ec4899"/>
+<text class="pie-legend" x="408" y="258">পাখি — 14 (2.8%)</text>
+</svg>

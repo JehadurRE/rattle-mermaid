@@ -1,0 +1,14 @@
+flowchart TD
+    classDef hot fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
+    classDef cool fill:#dbeafe,stroke:#2563eb
+    A[Start]:::hot --> B[Process]
+    class B cool
+    subgraph outer [Outer System]
+        E[Gateway] --> F[Router]
+        subgraph inner [Inner Core]
+            C[Deep] --> D[Deeper]
+        end
+        F --> C
+    end
+    style outer fill:#fff7ed,stroke:#ea580c
+    B --> E

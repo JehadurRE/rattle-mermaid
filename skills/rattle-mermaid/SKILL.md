@@ -1,0 +1,46 @@
+---
+name: rattle-mermaid
+description: Render Mermaid flowcharts (.mmd) to self-contained SVG with the rattle-mermaid binary (100% Rattle, zero dependencies, no browser/Node). Use when a diagram needs to become an SVG file for docs, READMEs, CI, or embedding.
+---
+
+# rattle-mermaid
+
+Convert Mermaid flowchart source to a clean, responsive, self-contained SVG
+using a single small native binary. No Chromium, no Node, ~1 ms per render.
+
+## Build (once)
+
+Needs the Rattle compiler. Community rattleup prebuilt (unofficial — verify
+SHA256 `fd8940895869c128ae6f43b01366ef292168f139a247633582601b729179fcca`
+for `rattle-x86_64-linux.tar.gz`, release rattle-3237c1496; upstream is
+anthropics/rattle):
+
+```bash
+tar xzf rattle-x86_64-linux.tar.gz
+rattle-x86_64-linux/bin/rattle-run --release --build-only -o build/rattle-mermaid src/main.rt
+```
+
+## Use
+
+```bash
+./build/rattle-mermaid diagram.mmd > diagram.svg
+cat diagram.mmd | ./build/rattle-mermaid -o diagram.svg
+./build/rattle-mermaid --help
+```
+
+Exit code is non-zero with a message on stderr for unreadable input or input
+with no flowchart nodes.
+
+## Supported
+
+`flowchart`/`graph` with TD/TB/BT/LR/RL; shapes `[]`, `()`, `([])`, `{}`,
+`(())`, `>]`, `{{}}`, `[[]]`, `[()]`; edges `-->`, `---`, `-.->`, `==>`,
+`--x`, `<-->`; labels `-->|x|` and `-- x -->`; chains `A --> B --> C`;
+`A & B --> C`; `subgraph id [Title]` … `end`; `%%` comments; `<br>` in
+labels. Output is deterministic (byte-identical for identical input).
+
+## Limits
+
+Flowcharts only (no sequence/class/state diagrams), no classDef/style
+theming, straight-line edges, nested subgraphs draw only the innermost
+group. See README "Honest limits".

@@ -1,0 +1,877 @@
+//! rattle-mermaid: render Mermaid flowcharts to SVG, in 100% Rattle.
+//! Zero dependencies. Reads a .mmd file (or stdin), writes SVG.
+
+#![dialect(Rust)]
+
+use std::io::{Read, Write};
+
+const USAGE: &str = "rattle-mermaid 0.1.0 — Mermaid flowchart to SVG, in 100% Rattle
+
+USAGE:
+    rattle-mermaid [OPTIONS] [FILE]
+
+ARGS:
+    FILE            Mermaid .mmd file to render (default: stdin; '-' means stdin)
+
+OPTIONS:
+    -o, --output <FILE>   Write SVG to FILE instead of stdout
+    -h, --help            Print this help
+    -V, --version         Print version
+
+EXAMPLES:
+    rattle-mermaid diagram.mmd > diagram.svg
+    cat diagram.mmd | rattle-mermaid -o diagram.svg
+";
+
+#[derive(Clone, PartialEq)]
+enum Shape {
+    Rect,
+    Rounded,
+    Stadium,
+    Diamond,
+    Circle,
+    Flag,
+    Hexagon,
+}
+
+#[derive(Clone)]
+struct Node {
+    id: String,
+    label: String,
+    shape: Shape,
+    group: i32, // index into groups, -1 = none
+    layer: usize,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+#[derive(Clone)]
+struct Edge {
+    from: usize,
+    to: usize,
+    label: String,
+    arrow_end: bool,
+    arrow_start: bool,
+    dashed: bool,
+    thick: bool,
+}
+
+#[derive(Clone)]
+struct Group {
+    id: String,
+    title: String,
+}
+
+struct Diagram {
+    direction: String, // TD, TB, BT, LR, RL
+    nodes: Vec<Node>,
+    edges: Vec<Edge>,
+    groups: Vec<Group>,
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let mut input_path: Option<String> = None;
+    let mut output_path: Option<String> = None;
+    let mut i = 1usize;
+    while i < args.len() {
+        let a = args[i].clone();
+        if a == "-h" || a == "--help" {
+            print!("{}", USAGE);
+            return;
+        } else if a == "-V" || a == "--version" {
+            println!("rattle-mermaid 0.1.0");
+            return;
+        } else if a == "-o" || a == "--output" {
+            i += 1;
+            if i >= args.len() {
+                eprintln!("error: {} needs a file argument\n{}", a, USAGE);
+                std::process::exit(2);
+            }
+            output_path = Some(args[i].clone());
+        } else if a.starts_with("--output=") {
+            output_path = Some(a["--output=".len()..].to_string());
+        } else if a.starts_with('-') && a != "-" {
+            eprintln!("error: unknown option {}\n{}", a, USAGE);
+            std::process::exit(2);
+        } else {
+            if input_path.is_some() {
+                eprintln!("error: only one input file allowed\n{}", USAGE);
+                std::process::exit(2);
+            }
+            input_path = Some(a);
+        }
+        i += 1;
+    }
+
+    let source = match input_path {
+        None => read_stdin(),
+        Some(p) => {
+            if p == "-" {
+                read_stdin()
+            } else {
+                match std::fs::read_to_string(&p) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("error: cannot read {}: {}", p, e);
+                        std::process::exit(1);
+                    }
+                }
+            }
+        }
+    };
+
+    let diagram = parse(&source);
+    if diagram.nodes.is_empty() {
+        eprintln!("error: no flowchart nodes found in input");
+        std::process::exit(1);
+    }
+    let svg = render(&diagram);
+    match output_path {
+        Some(p) => {
+            if let Err(e) = std::fs::write(&p, svg.as_bytes()) {
+                eprintln!("error: cannot write {}: {}", p, e);
+                std::process::exit(1);
+            }
+        }
+        None => {
+            let _ = std::io::stdout().write_all(svg.as_bytes());
+        }
+    }
+}
+
+fn read_stdin() -> String {
+    let mut s = String::new();
+    if std::io::stdin().read_to_string(&mut s).is_err() {
+        eprintln!("error: cannot read stdin");
+        std::process::exit(1);
+    }
+    s
+}
+
+// ---------- parsing ----------
+
+fn find_node(d: &Diagram, id: &str) -> Option<usize> {
+    let mut i = 0usize;
+    while i < d.nodes.len() {
+        if d.nodes[i].id == id {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn ensure_node(d: &mut Diagram, id: &str, group: i32) -> usize {
+    if let Some(i) = find_node(d, id) {
+        if d.nodes[i].group < 0 && group >= 0 {
+            d.nodes[i].group = group;
+        }
+        return i;
+    }
+    d.nodes.push(Node {
+        id: id.to_string(),
+        label: id.to_string(),
+        shape: Shape::Rect,
+        group,
+        layer: 0,
+        x: 0.0,
+        y: 0.0,
+        w: 0.0,
+        h: 0.0,
+    });
+    d.nodes.len() - 1
+}
+
+fn clean_label(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        s = s[1..s.len() - 1].to_string();
+    }
+    s = s.replace("<br/>", "\n").replace("<br>", "\n").replace("\\n", "\n");
+    // strip simple HTML tags
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in s.chars() {
+        if c == '<' {
+            in_tag = true;
+        } else if c == '>' {
+            in_tag = false;
+        } else if !in_tag {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
+fn is_id_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '-'
+}
+
+/// Parse a node spec at byte position `pos` in `s` (chars are ASCII here
+/// except inside labels). Returns (node_index, new_pos) or None.
+fn parse_node(d: &mut Diagram, s: &str, mut pos: usize, group: i32) -> Option<(usize, usize)> {
+    let bytes = s.as_bytes();
+    while pos < bytes.len() && (bytes[pos] == b' ' || bytes[pos] == b'\t') {
+        pos += 1;
+    }
+    let start = pos;
+    while pos < bytes.len() && is_id_char(bytes[pos] as char) {
+        pos += 1;
+    }
+    if pos == start {
+        return None;
+    }
+    let id = &s[start..pos];
+    // Reserved words that are not nodes.
+    if id == "end" || id == "subgraph" || id == "flowchart" || id == "graph" {
+        return None;
+    }
+    let idx = ensure_node(d, id, group);
+    // Optional shape suffix.
+    let rest = &s[pos..];
+    let shapes: Vec<(&str, &str, Shape)> = vec![
+        ("([", "])", Shape::Stadium),
+        ("((", "))", Shape::Circle),
+        ("{{", "}}", Shape::Hexagon),
+        ("[[", "]]", Shape::Rect),
+        ("[(", ")]", Shape::Rounded),
+        ("[", "]", Shape::Rect),
+        ("(", ")", Shape::Rounded),
+        ("{", "}", Shape::Diamond),
+        (">", "]", Shape::Flag),
+    ];
+    let mut k = 0usize;
+    while k < shapes.len() {
+        let (open, close, shape) = shapes[k].clone();
+        if rest.starts_with(open) {
+            let inner_start = pos + open.len();
+            if let Some(rel) = s[inner_start..].find(close) {
+                let label = clean_label(&s[inner_start..inner_start + rel]);
+                if !label.is_empty() {
+                    d.nodes[idx].label = label;
+                }
+                d.nodes[idx].shape = shape;
+                return Some((idx, inner_start + rel + close.len()));
+            } else {
+                return Some((idx, s.len()));
+            }
+        }
+        k += 1;
+    }
+    Some((idx, pos))
+}
+
+struct EdgeOp {
+    arrow_start: bool,
+    arrow_end: bool,
+    dashed: bool,
+    thick: bool,
+    label: String,
+    next: usize,
+}
+
+/// Try to parse an edge operator at `pos`. Handles -->, ---, -.->, -.-,
+/// ==>, ===, --x, --o, <-->, and labeled forms -->|x|, -- x -->,
+/// -. x .->, == x ==>.
+fn parse_edge(s: &str, mut pos: usize) -> Option<EdgeOp> {
+    let bytes = s.as_bytes();
+    while pos < bytes.len() && (bytes[pos] == b' ' || bytes[pos] == b'\t') {
+        pos += 1;
+    }
+    let rest = &s[pos..];
+    let mut op = EdgeOp {
+        arrow_start: false,
+        arrow_end: false,
+        dashed: false,
+        thick: false,
+        label: String::new(),
+        next: pos,
+    };
+    // Labeled pipe form after a plain operator is handled at the end.
+    let plain: Vec<(&str, bool, bool, bool, bool)> = vec![
+        // (text, arrow_start, arrow_end, dashed, thick)
+        ("<-->", true, true, false, false),
+        ("<==>", true, true, false, true),
+        ("-.->", false, true, true, false),
+        ("-.-", false, false, true, false),
+        ("-->", false, true, false, false),
+        ("--x", false, false, false, false),
+        ("--o", false, false, false, false),
+        ("---", false, false, false, false),
+        ("==>", false, true, false, true),
+        ("===", false, false, false, true),
+        ("--", false, false, false, false),
+    ];
+    // Text-in-the-middle labeled forms: -- label -->, -. label .->, == label ==>
+    let mid: Vec<(&str, &str, bool, bool)> = vec![
+        ("-- ", " -->", false, false),
+        ("-- ", " ---", false, false),
+        ("-. ", " .->", true, false),
+        ("== ", " ==>", false, true),
+        ("== ", " ===", false, true),
+    ];
+    let mut m = 0usize;
+    while m < mid.len() {
+        let (open, close, dashed, thick) = mid[m];
+        if rest.starts_with(open) {
+            let inner = &rest[open.len()..];
+            if let Some(rel) = inner.find(close) {
+                let label = inner[..rel].trim();
+                // A real label is short and contains no edge characters.
+                if !label.is_empty() && !label.contains("--") && label.len() < 80 {
+                    op.label = clean_label(label);
+                    op.arrow_end = close.contains('>');
+                    op.dashed = dashed;
+                    op.thick = thick;
+                    op.next = pos + open.len() + rel + close.len();
+                    return Some(op);
+                }
+            }
+        }
+        m += 1;
+    }
+    let mut p = 0usize;
+    while p < plain.len() {
+        let (text, a_start, a_end, dashed, thick) = plain[p];
+        if rest.starts_with(text) {
+            // "--" alone is only an operator if not part of a longer form
+            // handled above; require a space or node char after it.
+            op.arrow_start = a_start;
+            op.arrow_end = a_end;
+            op.dashed = dashed;
+            op.thick = thick;
+            let mut next = pos + text.len();
+            // Pipe label: -->|label|
+            let after = &s[next..];
+            let trimmed = after.trim_start();
+            if trimmed.starts_with('|') {
+                let pipe_at = next + (after.len() - trimmed.len());
+                if let Some(rel) = s[pipe_at + 1..].find('|') {
+                    op.label = clean_label(&s[pipe_at + 1..pipe_at + 1 + rel]);
+                    next = pipe_at + 1 + rel + 1;
+                }
+            }
+            op.next = next;
+            return Some(op);
+        }
+        p += 1;
+    }
+    None
+}
+
+fn parse(source: &str) -> Diagram {
+    let mut d = Diagram {
+        direction: "TD".to_string(),
+        nodes: Vec::new(),
+        edges: Vec::new(),
+        groups: Vec::new(),
+    };
+    let mut current_group: i32 = -1;
+    // Split into statements on newlines and semicolons.
+    let mut statements: Vec<String> = Vec::new();
+    for line in source.lines() {
+        let mut text = line.to_string();
+        // %% comments (also %%{init: ...}%% directives: dropped)
+        if let Some(at) = text.find("%%") {
+            text = text[..at].to_string();
+        }
+        for part in text.split(';') {
+            let t = part.trim();
+            if !t.is_empty() {
+                statements.push(t.to_string());
+            }
+        }
+    }
+    for stmt in statements {
+        let lower = stmt.to_lowercase();
+        if lower.starts_with("flowchart") || lower.starts_with("graph") {
+            let words: Vec<&str> = stmt.split_whitespace().collect();
+            if words.len() >= 2 {
+                let dir = words[1].to_uppercase();
+                if dir == "TD" || dir == "TB" || dir == "BT" || dir == "LR" || dir == "RL" {
+                    d.direction = dir;
+                }
+            }
+            continue;
+        }
+        if lower.starts_with("subgraph") {
+            let rest = stmt["subgraph".len()..].trim();
+            // forms: subgraph id [Title] | subgraph Title | subgraph id
+            let mut id = rest.to_string();
+            let mut title = rest.to_string();
+            if let Some(open) = rest.find('[') {
+                if rest.ends_with(']') {
+                    id = rest[..open].trim().to_string();
+                    title = clean_label(&rest[open + 1..rest.len() - 1]);
+                }
+            }
+            if id.is_empty() {
+                id = format!("group{}", d.groups.len());
+            }
+            d.groups.push(Group { id, title });
+            current_group = (d.groups.len() - 1) as i32;
+            continue;
+        }
+        if lower == "end" {
+            current_group = -1;
+            continue;
+        }
+        // Directives we accept and ignore.
+        if lower.starts_with("direction")
+            || lower.starts_with("classdef")
+            || lower.starts_with("class ")
+            || lower.starts_with("style ")
+            || lower.starts_with("linkstyle")
+            || lower.starts_with("click ")
+        {
+            continue;
+        }
+        // Node / edge chain: A --> B --> C, also A & B --> C (basic & support)
+        parse_chain(&mut d, &stmt, current_group);
+    }
+    d
+}
+
+fn parse_chain(d: &mut Diagram, stmt: &str, group: i32) {
+    parse_chain2(d, stmt, group);
+}
+
+fn parse_chain2(d: &mut Diagram, stmt: &str, group: i32) {
+    let mut pos = 0usize;
+    let mut left: Vec<usize> = Vec::new();
+    let mut pending: Option<EdgeOp> = None;
+    loop {
+        // parse &-joined node group
+        let mut current: Vec<usize> = Vec::new();
+        loop {
+            match parse_node(d, stmt, pos, group) {
+                Some((idx, next)) => {
+                    current.push(idx);
+                    pos = next;
+                }
+                None => return,
+            }
+            let rest = stmt[pos..].trim_start();
+            if rest.starts_with('&') {
+                pos = stmt.len() - rest.len() + 1;
+                continue;
+            }
+            break;
+        }
+        if let Some(op) = pending.take() {
+            for &a in left.iter() {
+                for &b in current.iter() {
+                    d.edges.push(Edge {
+                        from: a,
+                        to: b,
+                        label: op.label.clone(),
+                        arrow_end: op.arrow_end,
+                        arrow_start: op.arrow_start,
+                        dashed: op.dashed,
+                        thick: op.thick,
+                    });
+                }
+            }
+        }
+        left = current;
+        match parse_edge(stmt, pos) {
+            Some(op) => {
+                pos = op.next;
+                pending = Some(op);
+            }
+            None => return,
+        }
+    }
+}
+
+// ---------- layout ----------
+
+fn label_lines(label: &str) -> Vec<String> {
+    label.split('\n').map(|s| s.to_string()).collect()
+}
+
+fn node_size(node: &Node) -> (f64, f64) {
+    let lines = label_lines(&node.label);
+    let mut max_chars = 0usize;
+    for line in lines.iter() {
+        let n = line.chars().count();
+        if n > max_chars {
+            max_chars = n;
+        }
+    }
+    let text_w = max_chars as f64 * 8.0 + 28.0;
+    let text_h = 30.0 + lines.len() as f64 * 18.0;
+    match node.shape {
+        Shape::Diamond | Shape::Hexagon => ((text_w * 1.45).max(96.0), (text_h * 1.5).max(64.0)),
+        Shape::Circle => {
+            let d = text_w.max(64.0);
+            (d, d)
+        }
+        _ => (text_w.max(76.0), text_h.max(44.0)),
+    }
+}
+
+fn layout(d: &mut Diagram) -> (f64, f64) {
+    let n = d.nodes.len();
+    // Longest-path layers with cycle cap.
+    let mut iter = 0usize;
+    while iter < n {
+        let mut changed = false;
+        let mut e = 0usize;
+        while e < d.edges.len() {
+            let (from, to) = (d.edges[e].from, d.edges[e].to);
+            if from != to && d.nodes[to].layer < d.nodes[from].layer + 1 && d.nodes[from].layer + 1 < n {
+                d.nodes[to].layer = d.nodes[from].layer + 1;
+                changed = true;
+            }
+            e += 1;
+        }
+        if !changed {
+            break;
+        }
+        iter += 1;
+    }
+    let mut max_layer = 0usize;
+    for node in d.nodes.iter() {
+        if node.layer > max_layer {
+            max_layer = node.layer;
+        }
+    }
+    let horizontal = d.direction == "LR" || d.direction == "RL";
+    // Sizes
+    let mut i = 0usize;
+    while i < n {
+        let (w, h) = node_size(&d.nodes[i]);
+        d.nodes[i].w = w;
+        d.nodes[i].h = h;
+        i += 1;
+    }
+    let layer_gap = 64.0;
+    let cross_gap = 40.0;
+    let margin = 24.0;
+    // Layer thickness and cross extent
+    let mut thickness: Vec<f64> = vec![0.0; max_layer + 1];
+    let mut cross_extent: Vec<f64> = vec![0.0; max_layer + 1];
+    let mut layer_count: Vec<usize> = vec![0; max_layer + 1];
+    for node in d.nodes.iter() {
+        let t = if horizontal { node.w } else { node.h };
+        if t > thickness[node.layer] {
+            thickness[node.layer] = t;
+        }
+        let c = if horizontal { node.h } else { node.w };
+        cross_extent[node.layer] += c;
+        layer_count[node.layer] += 1;
+    }
+    let mut max_cross = 0.0f64;
+    let mut l = 0usize;
+    while l <= max_layer {
+        if layer_count[l] > 1 {
+            cross_extent[l] += cross_gap * (layer_count[l] - 1) as f64;
+        }
+        if cross_extent[l] > max_cross {
+            max_cross = cross_extent[l];
+        }
+        l += 1;
+    }
+    // Axis position per layer (center)
+    let mut axis_pos: Vec<f64> = vec![0.0; max_layer + 1];
+    let mut cursor = margin;
+    let mut l2 = 0usize;
+    while l2 <= max_layer {
+        axis_pos[l2] = cursor + thickness[l2] / 2.0;
+        cursor += thickness[l2] + layer_gap;
+        l2 += 1;
+    }
+    let axis_total = cursor - layer_gap + margin;
+    let cross_total = max_cross + margin * 2.0;
+    // Cross cursor per layer, centered
+    let mut cross_cursor: Vec<f64> = vec![0.0; max_layer + 1];
+    let mut l3 = 0usize;
+    while l3 <= max_layer {
+        cross_cursor[l3] = margin + (max_cross - cross_extent[l3]) / 2.0;
+        l3 += 1;
+    }
+    let mut j = 0usize;
+    while j < n {
+        let layer = d.nodes[j].layer;
+        let cross_size = if horizontal { d.nodes[j].h } else { d.nodes[j].w };
+        let cross_center = cross_cursor[layer] + cross_size / 2.0;
+        cross_cursor[layer] += cross_size + cross_gap;
+        let mut axis_center = axis_pos[layer];
+        if d.direction == "BT" || d.direction == "RL" {
+            axis_center = axis_total - axis_center;
+        }
+        if horizontal {
+            d.nodes[j].x = axis_center;
+            d.nodes[j].y = cross_center;
+        } else {
+            d.nodes[j].x = cross_center;
+            d.nodes[j].y = axis_center;
+        }
+        j += 1;
+    }
+    if horizontal {
+        (axis_total, cross_total)
+    } else {
+        (cross_total, axis_total)
+    }
+}
+
+// ---------- SVG rendering ----------
+
+fn esc(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn fmt(n: f64) -> String {
+    // one decimal, trimmed
+    let s = format!("{:.1}", n);
+    if s.ends_with(".0") {
+        s[..s.len() - 2].to_string()
+    } else {
+        s
+    }
+}
+
+fn render(d: &Diagram) -> String {
+    let mut d = Diagram {
+        direction: d.direction.clone(),
+        nodes: d.nodes.clone(),
+        edges: d.edges.clone(),
+        groups: d.groups.clone(),
+    };
+    let (width, height) = layout(&mut d);
+    let mut svg = String::new();
+    svg.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" width=\"100%\" height=\"100%\" role=\"img\">\n",
+        fmt(width),
+        fmt(height)
+    ));
+    svg.push_str("<style>\n");
+    svg.push_str(".node-shape{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}\n");
+    svg.push_str(".node-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str(".edge{stroke:#64748b;stroke-width:1.5;fill:none}\n");
+    svg.push_str(".edge-thick{stroke:#334155;stroke-width:3;fill:none}\n");
+    svg.push_str(".edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str(".edge-label-bg{fill:#ffffff;opacity:0.85}\n");
+    svg.push_str(".group-box{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:6 4}\n");
+    svg.push_str(".group-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569}\n");
+    svg.push_str("</style>\n");
+    svg.push_str("<defs><marker id=\"arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#64748b\"/></marker></defs>\n");
+    svg.push_str(&format!(
+        "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
+        fmt(width),
+        fmt(height)
+    ));
+
+    // Groups (subgraphs) behind everything
+    let mut g = 0usize;
+    while g < d.groups.len() {
+        let mut min_x = f64::MAX;
+        let mut min_y = f64::MAX;
+        let mut max_x = f64::MIN;
+        let mut max_y = f64::MIN;
+        let mut any = false;
+        for node in d.nodes.iter() {
+            if node.group == g as i32 {
+                any = true;
+                min_x = min_x.min(node.x - node.w / 2.0);
+                max_x = max_x.max(node.x + node.w / 2.0);
+                min_y = min_y.min(node.y - node.h / 2.0);
+                max_y = max_y.max(node.y + node.h / 2.0);
+            }
+        }
+        if any {
+            let pad = 16.0;
+            svg.push_str(&format!(
+                "<rect class=\"group-box\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"8\"/>\n",
+                fmt(min_x - pad),
+                fmt(min_y - pad - 14.0),
+                fmt(max_x - min_x + pad * 2.0),
+                fmt(max_y - min_y + pad * 2.0 + 14.0)
+            ));
+            svg.push_str(&format!(
+                "<text class=\"group-title\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(min_x - pad + 8.0),
+                fmt(min_y - pad - 2.0),
+                esc(&d.groups[g].title)
+            ));
+        }
+        g += 1;
+    }
+
+    // Edges
+    for edge in d.edges.iter() {
+        let a = &d.nodes[edge.from];
+        let b = &d.nodes[edge.to];
+        let (x1, y1, x2, y2) = edge_points(&d.direction, a, b);
+        let class = if edge.thick { "edge-thick" } else { "edge" };
+        let dash = if edge.dashed {
+            " stroke-dasharray=\"6 4\""
+        } else {
+            ""
+        };
+        let marker_end = if edge.arrow_end {
+            " marker-end=\"url(#arrow)\""
+        } else {
+            ""
+        };
+        let marker_start = if edge.arrow_start {
+            " marker-start=\"url(#arrow)\""
+        } else {
+            ""
+        };
+        if edge.from == edge.to {
+            // self loop
+            let r = 26.0;
+            svg.push_str(&format!(
+                "<path class=\"{}\"{} d=\"M {} {} C {} {}, {} {}, {} {}\"{}{}/>\n",
+                class,
+                dash,
+                fmt(a.x + a.w / 2.0),
+                fmt(a.y - 8.0),
+                fmt(a.x + a.w / 2.0 + r * 1.6),
+                fmt(a.y - r),
+                fmt(a.x + a.w / 2.0 + r * 1.6),
+                fmt(a.y + r),
+                fmt(a.x + a.w / 2.0),
+                fmt(a.y + 8.0),
+                marker_end,
+                marker_start
+            ));
+        } else {
+            svg.push_str(&format!(
+                "<line class=\"{}\"{} x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"{}{}/>\n",
+                class,
+                dash,
+                fmt(x1),
+                fmt(y1),
+                fmt(x2),
+                fmt(y2),
+                marker_end,
+                marker_start
+            ));
+        }
+        if !edge.label.is_empty() {
+            let mx = (x1 + x2) / 2.0;
+            let my = (y1 + y2) / 2.0;
+            let w = edge.label.chars().count() as f64 * 7.0 + 8.0;
+            svg.push_str(&format!(
+                "<rect class=\"edge-label-bg\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"18\" rx=\"4\"/>\n",
+                fmt(mx - w / 2.0),
+                fmt(my - 9.0),
+                fmt(w)
+            ));
+            svg.push_str(&format!(
+                "<text class=\"edge-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(mx),
+                fmt(my),
+                esc(&edge.label)
+            ));
+        }
+    }
+
+    // Nodes
+    for node in d.nodes.iter() {
+        let x = node.x - node.w / 2.0;
+        let y = node.y - node.h / 2.0;
+        match node.shape {
+            Shape::Rect => svg.push_str(&format!(
+                "<rect class=\"node-shape\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"4\"/>\n",
+                fmt(x), fmt(y), fmt(node.w), fmt(node.h)
+            )),
+            Shape::Rounded => svg.push_str(&format!(
+                "<rect class=\"node-shape\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"12\"/>\n",
+                fmt(x), fmt(y), fmt(node.w), fmt(node.h)
+            )),
+            Shape::Stadium => svg.push_str(&format!(
+                "<rect class=\"node-shape\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\"/>\n",
+                fmt(x), fmt(y), fmt(node.w), fmt(node.h), fmt(node.h / 2.0)
+            )),
+            Shape::Circle => svg.push_str(&format!(
+                "<circle class=\"node-shape\" cx=\"{}\" cy=\"{}\" r=\"{}\"/>\n",
+                fmt(node.x), fmt(node.y), fmt(node.w / 2.0)
+            )),
+            Shape::Diamond => svg.push_str(&format!(
+                "<polygon class=\"node-shape\" points=\"{},{} {},{} {},{} {},{}\"/>\n",
+                fmt(node.x), fmt(y),
+                fmt(x + node.w), fmt(node.y),
+                fmt(node.x), fmt(y + node.h),
+                fmt(x), fmt(node.y)
+            )),
+            Shape::Hexagon => {
+                let inset = 18.0;
+                svg.push_str(&format!(
+                    "<polygon class=\"node-shape\" points=\"{},{} {},{} {},{} {},{} {},{} {},{}\"/>\n",
+                    fmt(x + inset), fmt(y),
+                    fmt(x + node.w - inset), fmt(y),
+                    fmt(x + node.w), fmt(node.y),
+                    fmt(x + node.w - inset), fmt(y + node.h),
+                    fmt(x + inset), fmt(y + node.h),
+                    fmt(x), fmt(node.y)
+                ));
+            }
+            Shape::Flag => svg.push_str(&format!(
+                "<polygon class=\"node-shape\" points=\"{},{} {},{} {},{} {},{} {},{}\"/>\n",
+                fmt(x), fmt(y),
+                fmt(x + node.w), fmt(y),
+                fmt(x + node.w - 14.0), fmt(node.y),
+                fmt(x + node.w), fmt(y + node.h),
+                fmt(x), fmt(y + node.h)
+            )),
+        }
+        let lines = label_lines(&node.label);
+        let start_y = node.y - (lines.len() as f64 - 1.0) * 9.0;
+        let mut li = 0usize;
+        while li < lines.len() {
+            svg.push_str(&format!(
+                "<text class=\"node-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(node.x),
+                fmt(start_y + li as f64 * 18.0),
+                esc(&lines[li])
+            ));
+            li += 1;
+        }
+    }
+    svg.push_str("</svg>\n");
+    svg
+}
+
+fn edge_points(direction: &str, a: &Node, b: &Node) -> (f64, f64, f64, f64) {
+    // Axis-aligned attachment points based on flow direction; same-layer
+    // edges attach on the cross axis sides.
+    if direction == "LR" || direction == "RL" {
+        if b.x > a.x {
+            (a.x + a.w / 2.0, a.y, b.x - b.w / 2.0, b.y)
+        } else if b.x < a.x {
+            (a.x - a.w / 2.0, a.y, b.x + b.w / 2.0, b.y)
+        } else if b.y >= a.y {
+            (a.x, a.y + a.h / 2.0, b.x, b.y - b.h / 2.0)
+        } else {
+            (a.x, a.y - a.h / 2.0, b.x, b.y + b.h / 2.0)
+        }
+    } else {
+        if b.y > a.y {
+            (a.x, a.y + a.h / 2.0, b.x, b.y - b.h / 2.0)
+        } else if b.y < a.y {
+            (a.x, a.y - a.h / 2.0, b.x, b.y + b.h / 2.0)
+        } else if b.x >= a.x {
+            (a.x + a.w / 2.0, a.y, b.x - b.w / 2.0, b.y)
+        } else {
+            (a.x - a.w / 2.0, a.y, b.x + b.w / 2.0, b.y)
+        }
+    }
+}

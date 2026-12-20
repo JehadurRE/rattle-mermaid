@@ -1,0 +1,4 @@
+flowchart LR
+    src[(Source)] --> parse[Parse] --> layout[Layout] --> render[Render SVG]
+    parse -.->|errors| log>Log]
+    layout ==> render

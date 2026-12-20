@@ -1,0 +1,6 @@
+%% comments are ignored
+flowchart LR
+    A -- sends --> B
+    B -. reply .-> A
+    B == fast path ==> C[Sink & Store]
+    A -->|direct| C; C --- D

@@ -1,0 +1,8 @@
+flowchart TD
+    user([User]) --> api[API]
+    subgraph backend [Backend]
+        api --> svc[Service]
+        svc --> db[(Database)]
+        svc --> cache{{Cache}}
+    end
+    api --> web[Web UI]

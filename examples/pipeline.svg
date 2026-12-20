@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 184" width="100%" height="100%" role="img">
+<style>
+.node-shape{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
+.node-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.edge{stroke:#64748b;stroke-width:1.5;fill:none}
+.edge-thick{stroke:#334155;stroke-width:3;fill:none}
+.edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.edge-label-bg{fill:#ffffff;opacity:0.85}
+.group-box{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:6 4}
+.group-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+<rect x="0" y="0" width="576" height="184" fill="#ffffff"/>
+<line class="edge" x1="100" y1="92" x2="164" y2="92" marker-end="url(#arrow)"/>
+<line class="edge" x1="240" y1="92" x2="304" y2="48" marker-end="url(#arrow)"/>
+<line class="edge" x1="380" y1="48" x2="444" y2="92" marker-end="url(#arrow)"/>
+<line class="edge" stroke-dasharray="6 4" x1="240" y1="92" x2="304" y2="136" marker-end="url(#arrow)"/>
+<rect class="edge-label-bg" x="247" y="105" width="50" height="18" rx="4"/>
+<text class="edge-label" x="272" y="114">errors</text>
+<line class="edge-thick" x1="380" y1="48" x2="444" y2="92" marker-end="url(#arrow)"/>
+<rect class="node-shape" x="24" y="68" width="76" height="48" rx="12"/>
+<text class="node-label" x="62" y="92">Source</text>
+<rect class="node-shape" x="164" y="68" width="76" height="48" rx="4"/>
+<text class="node-label" x="202" y="92">Parse</text>
+<rect class="node-shape" x="304" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="342" y="48">Layout</text>
+<rect class="node-shape" x="444" y="68" width="108" height="48" rx="4"/>
+<text class="node-label" x="498" y="92">Render SVG</text>
+<polygon class="node-shape" points="304,112 380,112 366,136 380,160 304,160"/>
+<text class="node-label" x="342" y="136">Log</text>
+</svg>

@@ -7,6 +7,7 @@ dependencies, no browser, no Node, no JavaScript runtime.
 One small native binary reads a `.mmd` file (or stdin) and writes SVG to
 stdout (or a file). The whole renderer — parser, layered layout engine, and
 SVG emitter — is a single Rattle source file: [`src/main.rt`](src/main.rt).
+Current version: **0.2.1**.
 
 ![Basic flowchart rendered by rattle-mermaid](examples/basic.svg)
 
@@ -135,19 +136,18 @@ label delimiters. Non-flowchart diagrams (`sequenceDiagram`, `classDiagram`,
   minimization.
 - HTML in labels is stripped (except `<br>`); text is XML-escaped.
 - Default/release builds are unproved; the proved build is verified (below)
-  but takes ~7.4 s and ~1.4 GiB peak RAM to compile.
+  but takes ~10.4 s and ~1.44 GB peak RAM to compile.
 
 ## Benchmarks (measured, 20 Dec 2026)
 
 Build measurements on JR's box (x86_64 AVX2, 15 GiB RAM), rattleup
-prebuilt toolchain, v0.1 source (v0.2 is the same single-file program with
-layout/parser fixes):
+prebuilt toolchain, v0.2.0 source:
 
-| Build | Binary | Compile time | Peak RAM |
+| Build | Binary | Compile time | Peak RSS |
 |---|---|---|---|
-| Default | 367,416 bytes | 0.105 s | 56,680 KB |
-| `--release` | 344,440 bytes | 0.46 s | 188,684 KB |
-| `--proved` | 352,120 bytes | 7.395 s | 1,425,556 KB |
+| Default | 422,504 bytes | 0.099 s | 63 MB |
+| `--release` | 389,976 bytes (~390 KB) | 0.495 s | 206 MB |
+| `--proved` | 403,376 bytes | 10.350 s | 1.44 GB |
 
 The proved build exited 0 with zero proof errors — Rattle verified memory
 safety of the whole renderer.
@@ -156,10 +156,9 @@ safety of the whole renderer.
 
 | Metric | rattle-mermaid | mermaid-cli 12.2.0 |
 |---|---|---|
-| Cold start, basic chart (median) | 0.3 ms | 1,237 ms (~4,100× slower) |
-| 221-node chart | 1.0 ms | 2,263 ms (~2,260× slower) |
-| Disk footprint | 344 KB static binary | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome) |
-| Peak RSS rendering | 12 MB | — |
+| Cold start, basic chart (median) | 0.4 ms | 1,251 ms (~3,100× slower) |
+| 221-node chart | 2.1 ms | 2,085 ms (~990× slower) |
+| Disk footprint | ~390 KB static binary | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome) |
 
 The 221-node fixture is committed at `benchmarks/big221.mmd` (generator:
 `benchmarks/generate_big221.py`). Reproduce the render timing:

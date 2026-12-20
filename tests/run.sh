@@ -40,7 +40,7 @@ done
 echo 'flowchart LR
     A --> B' | ./build/rattle-mermaid | grep -q '<svg' && echo "ok   stdin"
 ./build/rattle-mermaid --help | grep -q 'USAGE' && echo "ok   --help"
-./build/rattle-mermaid --version | grep -q '0.2.0' && echo "ok   --version"
+./build/rattle-mermaid --version | grep -q '0.2.1' && echo "ok   --version"
 
 # Regression: unsupported diagram types are rejected, non-zero, clear stderr
 if printf 'sequenceDiagram\n    A->>B: hi\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
@@ -63,6 +63,14 @@ echo "ok   other diagram types rejected"
 # Regression: & / entities / quoted labels survive intact
 grep -q 'Amp &lt;b&gt; &amp; stuff' tests/parser.svg && echo "ok   entity label"
 grep -q 'Quoted \[brackets\] and (parens)' tests/parser.svg && echo "ok   quoted label"
+
+# Regression: non-ASCII labels (Bangla + accented Latin) render intact,
+# no UTF-8 char-boundary panic; '>' inside a quoted label is preserved
+grep -q 'Café' tests/utf8.svg && echo "ok   accented Latin label"
+grep -q 'বাংলা' tests/utf8.svg && echo "ok   Bangla label"
+grep -q 'ঢাকা শহর' tests/utf8.svg && echo "ok   Bangla multi-word label"
+grep -q 'Arrow --&gt; inside' tests/utf8.svg && echo "ok   quoted arrow label"
+printf 'flowchart LR\n    A[Café] --> B[বাংলা]\n' | ./build/rattle-mermaid | grep -q 'বাংলা' && echo "ok   utf8 stdin render"
 
 # Regression: --x / --o render real cross/circle markers
 grep -q 'marker-end="url(#cross)"' tests/markers.svg && echo "ok   cross marker"

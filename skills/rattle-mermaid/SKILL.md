@@ -6,7 +6,9 @@ description: Render Mermaid flowcharts (.mmd) to self-contained SVG with the rat
 # rattle-mermaid
 
 Convert Mermaid flowchart source to a clean, responsive, self-contained SVG
-using a single small native binary. No Chromium, no Node, ~1 ms per render.
+using a single small native binary (rattle-mermaid 0.2.1). No Chromium, no
+Node, ~1 ms per render. Non-ASCII labels (e.g. Bangla, accented Latin) are
+supported.
 
 ## Build (once)
 

@@ -22,8 +22,9 @@ references) in about a millisecond.
 It is also a real-world Rattle program: written in Rattle's Rust dialect
 (`#![dialect(Rust)]`), compiled with the community `rattleup` prebuilt
 toolchain, and dogfooded on its own examples and golden tests. A `--proved`
-build of v0.2.0 was verified (exit 0, zero proof errors, memory-safety
-verdict generated); default/release builds are unproved.
+build of v0.3.0 was verified by JR on 20 Dec 2026 (exit 0, zero proof
+errors, memory-safety verdict generated); default/release builds are
+unproved.
 
 ## Gallery — every supported diagram type
 
@@ -62,11 +63,11 @@ More flowchart examples: [pipeline](examples/pipeline.svg) ·
 |  | Original mermaid-cli | rattle-mermaid |
 |---|---|---|
 | Runtime | Node.js + Puppeteer + headless Chromium | One static native binary |
-| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | ~1.5 MB static binary, zero dynamic deps (v0.3.0, measured; v0.2.1 flowchart-only was ~390 KB) |
-| Cold start, basic chart | 1,251 ms median (measured, mermaid-cli 12.2.0) | 0.4 ms median (v0.2.0, measured); v0.3.0 basic example <1 ms/run averaged over 10 runs |
-| 221-node chart | 2,085 ms (measured) | 2.1 ms (v0.2.0, measured); v0.3.0 ~7 ms/run averaged over 10 runs on the build VM |
+| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 1,161,440 bytes (1.16 MB) default / 1,483,072 bytes (1.48 MB) release static-pie binary, zero dynamic deps (v0.3.0, JR-verified 20 Dec 2026) |
+| Cold start, basic chart | 1,227 ms median of 8 (mermaid-cli 12.2.0, JR-verified 20 Dec 2026) | 0.7 ms median of 8 (~1,750× faster) |
+| 221-node chart | 1,991 ms median of 8 (JR-verified 20 Dec 2026) | 2.44 ms median of 8 (~820× faster); peak RSS 5.8 MB vs mmdc 253 MB |
 | Output | SVG from a browser DOM | Deterministic, byte-identical SVG, golden-test friendly |
-| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.2.0 (JR's box, exit 0) |
+| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.3.0 (JR, 20 Dec 2026, exit 0, zero proof errors) |
 | Diagram coverage | Full Mermaid | 10 types (see matrix) — honest subset |
 
 Visual side-by-side: the gallery above is rattle-mermaid output for the
@@ -193,24 +194,33 @@ diagram type; slicing happens only at ASCII delimiters.
 
 ## Benchmarks (measured)
 
-v0.2.0 build measurements on JR's box (x86_64 AVX2, 15 GiB RAM), rattleup
-prebuilt toolchain:
+All v0.3.0 numbers below were measured and verified by JR on
+20 Dec 2026, on the 8,713-line, 10-diagram codebase, with the rattleup
+prebuilt toolchain.
 
-| Build | Binary | Compile time | Peak RSS |
+Builds:
+
+| Build | Wall time | Peak RSS | Binary | Format |
+|---|---|---|---|---|
+| Default | 0.11 s | 113,328 KB | 1,161,440 bytes (1.16 MB) | static-pie |
+| `--release` | 1.412 s | 517,988 KB | 1,483,072 bytes (1.48 MB) | static-pie |
+| `--proved` | 22.983 s | 2,634,176 KB (2.63 GB) | 973,360 bytes (973 KB) | static-pie |
+
+The proved build exited 0 with zero proof errors and generated
+`main.verdict` — Rattle verified memory safety of the whole v0.3.0
+renderer.
+
+Cold start vs mermaid-cli 12.2.0 (median of 8 runs):
+
+| Input | rattle-mermaid | mermaid-cli (`mmdc`) | Speedup |
 |---|---|---|---|
-| Default | 422,504 bytes | 0.099 s | 63 MB |
-| `--release` | 389,976 bytes (~390 KB) | 0.495 s | 206 MB |
-| `--proved` | 403,376 bytes | 10.350 s | 1.44 GB |
+| `examples/basic.mmd` | 0.7 ms | 1,227 ms | ~1,750× |
+| `examples/er.mmd` | 0.74 ms | 1,348 ms | ~1,810× |
+| `examples/class.mmd` | 0.84 ms | 1,393 ms | ~1,660× |
+| `benchmarks/big221.mmd` | 2.44 ms | 1,991 ms | ~820× |
 
-The proved build exited 0 with zero proof errors — Rattle verified memory
-safety of the whole renderer (v0.2.0 source; v0.3.0 proved build not yet
-run — JR verifies before tagging).
-
-v0.3.0 (build VM, 20 Dec 2026): `--release` binary 1,483,072 bytes
-(~1.5 MB) static-pie, zero dynamic dependencies. Render averages over
-10 runs: basic flowchart <1 ms, sequence example ~1 ms, 221-node fixture
-~7 ms. The 221-node fixture is `benchmarks/big221.mmd` (generator:
-`benchmarks/generate_big221.py`).
+Peak RSS: rattle-mermaid 5.8 MB vs mmdc 253 MB. The 221-node fixture
+is `benchmarks/big221.mmd` (generator: `benchmarks/generate_big221.py`).
 
 ```bash
 time (for i in $(seq 1 100); do ./build/rattle-mermaid examples/basic.mmd > /dev/null; done)
@@ -254,8 +264,8 @@ AGENTS.md                    notes for coding agents
   dagre output; dense diagrams may cross more edges than mermaid-cli.
 - No themes or `%%{init}%%` config; flowchart `classDef`/`style` colours
   are honoured, other styling directives are accepted-and-ignored.
-- Default/release builds are unproved; a `--proved` build was verified for
-  v0.2.0, not yet for v0.3.0.
+- Default/release builds are unproved; a `--proved` build of v0.3.0 was
+  verified by JR on 20 Dec 2026 (exit 0, zero proof errors).
 
 ## License
 

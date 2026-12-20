@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 871.3 1478" width="100%" height="100%" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 871.3 1504" width="100%" height="100%" role="img">
 <style>
 .seq-box{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
 .seq-part-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;font-weight:600;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
@@ -18,140 +18,144 @@
 .seq-divider{stroke:#64748b;stroke-width:1.1;stroke-dasharray:6 4}
 .seq-activation{fill:#c7d2fe;stroke:#6366f1;stroke-width:1}
 .seq-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.seq-group{stroke:#c7d2fe;stroke-width:1.2}
+.seq-group-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;font-weight:700;fill:#3730a3;text-anchor:middle;dominant-baseline:central}
 </style>
 <defs><marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker><marker id="seq-cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="#334155" stroke-width="1.8" fill="none"/></marker><marker id="seq-open" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9" stroke="#334155" stroke-width="1.6" fill="none"/></marker><marker id="seq-circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.6" fill="#ffffff" stroke="#334155" stroke-width="1.6"/></marker></defs>
-<rect x="0" y="0" width="871.3" height="1478" fill="#ffffff"/>
-<rect class="seq-frame" x="107.6" y="527" width="375.4" height="174" rx="4"/>
-<polygon class="seq-tab" points="107.6,527 146.6,527 138.6,545 107.6,545"/>
-<text class="seq-tab-label" x="114.6" y="540">alt</text>
-<text class="seq-block-label" x="152.6" y="540">[Cache hit]</text>
-<rect class="seq-frame" x="107.6" y="707" width="205.1" height="76" rx="4"/>
-<polygon class="seq-tab" points="107.6,707 146.6,707 138.6,725 107.6,725"/>
-<text class="seq-tab-label" x="114.6" y="720">opt</text>
-<text class="seq-block-label" x="152.6" y="720">[Notifications on]</text>
-<rect class="seq-frame" x="280.8" y="789" width="202.3" height="110" rx="4"/>
-<polygon class="seq-tab" points="280.8,789 326.8,789 318.8,807 280.8,807"/>
-<text class="seq-tab-label" x="287.8" y="802">loop</text>
-<text class="seq-block-label" x="332.8" y="802">[Every minute]</text>
-<rect class="seq-frame" x="280.8" y="905" width="372.6" height="140" rx="4"/>
-<polygon class="seq-tab" points="280.8,905 319.8,905 311.8,923 280.8,923"/>
-<text class="seq-tab-label" x="287.8" y="918">par</text>
-<text class="seq-block-label" x="325.8" y="918">[Audit trail]</text>
-<rect class="seq-frame" x="107.6" y="1051" width="205.1" height="174" rx="4"/>
-<polygon class="seq-tab" points="107.6,1051 181.6,1051 173.6,1069 107.6,1069"/>
-<text class="seq-tab-label" x="114.6" y="1064">critical</text>
-<text class="seq-block-label" x="187.6" y="1064">[Payment]</text>
-<rect class="seq-frame" x="107.6" y="1231" width="205.1" height="76" rx="4"/>
-<polygon class="seq-tab" points="107.6,1231 160.6,1231 152.6,1249 107.6,1249"/>
-<text class="seq-tab-label" x="114.6" y="1244">break</text>
-<text class="seq-block-label" x="166.6" y="1244">[Session expired]</text>
-<line class="seq-lifeline" x1="123.6" y1="87" x2="123.6" y2="1391"/>
-<line class="seq-lifeline" x1="296.8" y1="87" x2="296.8" y2="1391"/>
-<line class="seq-lifeline" x1="467" y1="87" x2="467" y2="1391"/>
-<line class="seq-lifeline" x1="637.3" y1="87" x2="637.3" y2="1391"/>
-<line class="seq-lifeline" x1="805.3" y1="87" x2="805.3" y2="1391"/>
-<rect class="seq-activation" x="462" y="211" width="10" height="64" rx="2"/>
-<rect class="seq-activation" x="291.8" y="155" width="10" height="1122" rx="2"/>
-<rect class="seq-label-bg" x="498.7" y="105" width="104.7" height="17" rx="4"/>
-<text class="seq-msg-label" x="551" y="113">1. Warm up cache</text>
-<line class="seq-msg" x1="805.3" y1="121" x2="296.8" y2="121" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="129.6" y="139" width="161.1" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="147">2. Open dashboard — বাংলা</text>
-<line class="seq-msg" x1="123.6" y1="155" x2="296.8" y2="155" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="338" y="173" width="87.9" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="181">3. GET /items</text>
-<line class="seq-msg" x1="296.8" y1="189" x2="467" y2="189" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="508.3" y="207" width="87.9" height="17" rx="4"/>
-<text class="seq-msg-label" x="552.2" y="215">4. Query rows</text>
-<line class="seq-msg" x1="467" y1="223" x2="637.3" y2="223" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="526.6" y="241" width="51.2" height="17" rx="4"/>
-<text class="seq-msg-label" x="552.2" y="249">5. Rows</text>
-<line class="seq-msg" stroke-dasharray="6 4" x1="637.3" y1="257" x2="467" y2="257" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="267.9" y="275" width="137.7" height="17" rx="4"/>
-<text class="seq-msg-label" x="336.8" y="283">6. Render cache check</text>
-<path class="seq-msg" d="M 296.8 291 L 350.8 291 L 350.8 313 L 298.8 313" marker-end="url(#seq-arrow)"/>
-<rect class="seq-note" x="310.8" y="335" width="106.5" height="28" rx="3"/>
-<text class="seq-note-label" x="364" y="349">Cached for 60s</text>
-<rect class="seq-note" x="20" y="375" width="89.6" height="28" rx="3"/>
-<text class="seq-note-label" x="64.8" y="389">Starts here</text>
-<rect class="seq-note" x="284.8" y="415" width="194.3" height="28" rx="3"/>
-<text class="seq-note-label" x="381.9" y="429">TLS connection</text>
-<rect class="seq-note" x="585.9" y="455" width="102.8" height="28" rx="3"/>
-<text class="seq-note-label" x="637.3" y="469">Primary store</text>
-<rect class="seq-label-bg" x="339.8" y="491" width="84.2" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="499">7. Handshake</text>
-<line class="seq-msg" x1="296.8" y1="507" x2="467" y2="507" marker-end="url(#seq-arrow)" marker-start="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="156.4" y="557" width="107.7" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="565">8. Fast response</text>
-<line class="seq-msg" stroke-dasharray="6 4" x1="296.8" y1="573" x2="123.6" y2="573" marker-end="url(#seq-arrow)"/>
-<line class="seq-divider" x1="107.6" y1="604" x2="483" y2="604"/>
-<rect class="seq-label-bg" x="252.2" y="595.5" width="86.2" height="17" rx="4"/>
-<text class="seq-msg-label" x="295.3" y="604">[Cache miss]</text>
-<rect class="seq-label-bg" x="319.6" y="621" width="124.5" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="629">9. Fetch fresh data</text>
-<line class="seq-msg" x1="296.8" y1="637" x2="467" y2="637" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="334.7" y="655" width="94.5" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="663">10. Fresh data</text>
-<line class="seq-msg" stroke-dasharray="6 4" x1="467" y1="671" x2="296.8" y2="671" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="159.7" y="737" width="101.1" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="745">11. Push update</text>
-<line class="seq-msg" x1="296.8" y1="753" x2="123.6" y2="753" marker-end="url(#seq-open)"/>
-<rect class="seq-label-bg" x="331.4" y="819" width="101.1" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="827">12. Poll status</text>
-<line class="seq-msg" x1="296.8" y1="835" x2="467" y2="835"/>
-<rect class="seq-label-bg" x="331.4" y="853" width="101.1" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="861">13. Status line</text>
-<line class="seq-msg" stroke-dasharray="6 4" x1="467" y1="869" x2="296.8" y2="869"/>
-<rect class="seq-label-bg" x="404.8" y="935" width="124.5" height="17" rx="4"/>
-<text class="seq-msg-label" x="467" y="943">14. Write audit log</text>
-<line class="seq-msg" x1="296.8" y1="951" x2="637.3" y2="951" marker-end="url(#seq-arrow)"/>
-<line class="seq-divider" x1="280.8" y1="982" x2="653.3" y2="982"/>
-<rect class="seq-label-bg" x="432.3" y="973.5" width="69.4" height="17" rx="4"/>
-<text class="seq-msg-label" x="467" y="982">[Metrics]</text>
-<rect class="seq-label-bg" x="398.2" y="999" width="137.7" height="17" rx="4"/>
-<text class="seq-msg-label" x="467" y="1007">15. Metrics sink down</text>
-<line class="seq-msg" stroke-dasharray="6 4" x1="296.8" y1="1015" x2="637.3" y2="1015" marker-end="url(#seq-cross)"/>
-<rect class="seq-label-bg" x="172.9" y="1081" width="74.7" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="1089">16. Pay now</text>
-<line class="seq-msg" x1="123.6" y1="1097" x2="296.8" y2="1097" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="153.1" y="1115" width="114.3" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="1123">17. Card declined</text>
-<line class="seq-msg" x1="296.8" y1="1131" x2="123.6" y2="1131" marker-end="url(#seq-cross)"/>
-<line class="seq-divider" x1="107.6" y1="1162" x2="312.8" y2="1162"/>
-<rect class="seq-label-bg" x="182.1" y="1153.5" width="56.2" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="1162">[Retry]</text>
-<rect class="seq-label-bg" x="153.1" y="1179" width="114.3" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="1187">18. Retry payment</text>
-<line class="seq-msg" x1="123.6" y1="1195" x2="296.8" y2="1195" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="136.2" y="1261" width="147.9" height="17" rx="4"/>
-<text class="seq-msg-label" x="210.2" y="1269">19. Please log in again</text>
-<line class="seq-msg" stroke-dasharray="6 4" x1="296.8" y1="1277" x2="123.6" y2="1277" marker-end="url(#seq-arrow)"/>
-<rect class="seq-label-bg" x="321.5" y="1311" width="120.9" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="1319">20. Async callback</text>
-<line class="seq-msg" stroke-dasharray="6 4" x1="467" y1="1327" x2="296.8" y2="1327" marker-end="url(#seq-open)"/>
-<rect class="seq-label-bg" x="336.5" y="1345" width="90.8" height="17" rx="4"/>
-<text class="seq-msg-label" x="381.9" y="1353">21. Heartbeat</text>
-<line class="seq-msg" x1="467" y1="1361" x2="296.8" y2="1361" marker-end="url(#seq-circle)"/>
-<circle class="seq-actor" cx="123.6" cy="28" r="8"/>
-<path class="seq-actor-line" d="M 123.6 36 L 123.6 54 M 111.6 44 L 135.6 44 M 123.6 54 L 113.6 67 M 123.6 54 L 133.6 67"/>
-<text class="seq-part-label" x="123.6" y="78">End User</text>
-<circle class="seq-actor" cx="123.6" cy="1403" r="8"/>
-<path class="seq-actor-line" d="M 123.6 1411 L 123.6 1429 M 111.6 1419 L 135.6 1419 M 123.6 1429 L 113.6 1442 M 123.6 1429 L 133.6 1442"/>
-<text class="seq-part-label" x="123.6" y="1453">End User</text>
-<rect class="seq-box" x="250.8" y="16" width="92" height="71" rx="4"/>
-<text class="seq-part-label" x="296.8" y="51.5">Web App</text>
-<rect class="seq-box" x="250.8" y="1391" width="92" height="71" rx="4"/>
-<text class="seq-part-label" x="296.8" y="1426.5">Web App</text>
-<rect class="seq-box" x="418.7" y="16" width="96.6" height="71" rx="4"/>
-<text class="seq-part-label" x="467" y="51.5">API Server</text>
-<rect class="seq-box" x="418.7" y="1391" width="96.6" height="71" rx="4"/>
-<text class="seq-part-label" x="467" y="1426.5">API Server</text>
-<rect class="seq-box" x="591.3" y="16" width="92" height="71" rx="4"/>
-<text class="seq-part-label" x="637.3" y="51.5">DB</text>
-<rect class="seq-box" x="591.3" y="1391" width="92" height="71" rx="4"/>
-<text class="seq-part-label" x="637.3" y="1426.5">DB</text>
-<rect class="seq-box" x="759.3" y="16" width="92" height="71" rx="4"/>
-<text class="seq-part-label" x="805.3" y="51.5">Cache</text>
-<rect class="seq-box" x="759.3" y="1391" width="92" height="71" rx="4"/>
-<text class="seq-part-label" x="805.3" y="1426.5">Cache</text>
+<rect x="0" y="0" width="871.3" height="1504" fill="#ffffff"/>
+<rect class="seq-group" x="67.6" y="18" width="285.1" height="105" rx="8" fill="rgb(238,242,255)"/>
+<text class="seq-group-label" x="210.2" y="30">People</text>
+<rect class="seq-frame" x="107.6" y="553" width="375.4" height="174" rx="4"/>
+<polygon class="seq-tab" points="107.6,553 146.6,553 138.6,571 107.6,571"/>
+<text class="seq-tab-label" x="114.6" y="566">alt</text>
+<text class="seq-block-label" x="152.6" y="566">[Cache hit]</text>
+<rect class="seq-frame" x="107.6" y="733" width="205.1" height="76" rx="4"/>
+<polygon class="seq-tab" points="107.6,733 146.6,733 138.6,751 107.6,751"/>
+<text class="seq-tab-label" x="114.6" y="746">opt</text>
+<text class="seq-block-label" x="152.6" y="746">[Notifications on]</text>
+<rect class="seq-frame" x="280.8" y="815" width="202.3" height="110" rx="4"/>
+<polygon class="seq-tab" points="280.8,815 326.8,815 318.8,833 280.8,833"/>
+<text class="seq-tab-label" x="287.8" y="828">loop</text>
+<text class="seq-block-label" x="332.8" y="828">[Every minute]</text>
+<rect class="seq-frame" x="280.8" y="931" width="372.6" height="140" rx="4"/>
+<polygon class="seq-tab" points="280.8,931 319.8,931 311.8,949 280.8,949"/>
+<text class="seq-tab-label" x="287.8" y="944">par</text>
+<text class="seq-block-label" x="325.8" y="944">[Audit trail]</text>
+<rect class="seq-frame" x="107.6" y="1077" width="205.1" height="174" rx="4"/>
+<polygon class="seq-tab" points="107.6,1077 181.6,1077 173.6,1095 107.6,1095"/>
+<text class="seq-tab-label" x="114.6" y="1090">critical</text>
+<text class="seq-block-label" x="187.6" y="1090">[Payment]</text>
+<rect class="seq-frame" x="107.6" y="1257" width="205.1" height="76" rx="4"/>
+<polygon class="seq-tab" points="107.6,1257 160.6,1257 152.6,1275 107.6,1275"/>
+<text class="seq-tab-label" x="114.6" y="1270">break</text>
+<text class="seq-block-label" x="166.6" y="1270">[Session expired]</text>
+<line class="seq-lifeline" x1="123.6" y1="113" x2="123.6" y2="1417"/>
+<line class="seq-lifeline" x1="296.8" y1="113" x2="296.8" y2="1417"/>
+<line class="seq-lifeline" x1="467" y1="113" x2="467" y2="1417"/>
+<line class="seq-lifeline" x1="637.3" y1="113" x2="637.3" y2="1417"/>
+<line class="seq-lifeline" x1="805.3" y1="113" x2="805.3" y2="1417"/>
+<rect class="seq-activation" x="462" y="237" width="10" height="64" rx="2"/>
+<rect class="seq-activation" x="291.8" y="181" width="10" height="1122" rx="2"/>
+<rect class="seq-label-bg" x="498.7" y="131" width="104.7" height="17" rx="4"/>
+<text class="seq-msg-label" x="551" y="139">1. Warm up cache</text>
+<line class="seq-msg" x1="805.3" y1="147" x2="296.8" y2="147" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="129.6" y="165" width="161.1" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="173">2. Open dashboard — বাংলা</text>
+<line class="seq-msg" x1="123.6" y1="181" x2="296.8" y2="181" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="338" y="199" width="87.9" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="207">3. GET /items</text>
+<line class="seq-msg" x1="296.8" y1="215" x2="467" y2="215" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="508.3" y="233" width="87.9" height="17" rx="4"/>
+<text class="seq-msg-label" x="552.2" y="241">4. Query rows</text>
+<line class="seq-msg" x1="467" y1="249" x2="637.3" y2="249" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="526.6" y="267" width="51.2" height="17" rx="4"/>
+<text class="seq-msg-label" x="552.2" y="275">5. Rows</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="637.3" y1="283" x2="467" y2="283" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="267.9" y="301" width="137.7" height="17" rx="4"/>
+<text class="seq-msg-label" x="336.8" y="309">6. Render cache check</text>
+<path class="seq-msg" d="M 296.8 317 L 350.8 317 L 350.8 339 L 298.8 339" marker-end="url(#seq-arrow)"/>
+<rect class="seq-note" x="310.8" y="361" width="106.5" height="28" rx="3"/>
+<text class="seq-note-label" x="364" y="375">Cached for 60s</text>
+<rect class="seq-note" x="20" y="401" width="89.6" height="28" rx="3"/>
+<text class="seq-note-label" x="64.8" y="415">Starts here</text>
+<rect class="seq-note" x="284.8" y="441" width="194.3" height="28" rx="3"/>
+<text class="seq-note-label" x="381.9" y="455">TLS connection</text>
+<rect class="seq-note" x="585.9" y="481" width="102.8" height="28" rx="3"/>
+<text class="seq-note-label" x="637.3" y="495">Primary store</text>
+<rect class="seq-label-bg" x="339.8" y="517" width="84.2" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="525">7. Handshake</text>
+<line class="seq-msg" x1="296.8" y1="533" x2="467" y2="533" marker-end="url(#seq-arrow)" marker-start="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="156.4" y="583" width="107.7" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="591">8. Fast response</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="296.8" y1="599" x2="123.6" y2="599" marker-end="url(#seq-arrow)"/>
+<line class="seq-divider" x1="107.6" y1="630" x2="483" y2="630"/>
+<rect class="seq-label-bg" x="252.2" y="621.5" width="86.2" height="17" rx="4"/>
+<text class="seq-msg-label" x="295.3" y="630">[Cache miss]</text>
+<rect class="seq-label-bg" x="319.6" y="647" width="124.5" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="655">9. Fetch fresh data</text>
+<line class="seq-msg" x1="296.8" y1="663" x2="467" y2="663" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="334.7" y="681" width="94.5" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="689">10. Fresh data</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="467" y1="697" x2="296.8" y2="697" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="159.7" y="763" width="101.1" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="771">11. Push update</text>
+<line class="seq-msg" x1="296.8" y1="779" x2="123.6" y2="779" marker-end="url(#seq-open)"/>
+<rect class="seq-label-bg" x="331.4" y="845" width="101.1" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="853">12. Poll status</text>
+<line class="seq-msg" x1="296.8" y1="861" x2="467" y2="861"/>
+<rect class="seq-label-bg" x="331.4" y="879" width="101.1" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="887">13. Status line</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="467" y1="895" x2="296.8" y2="895"/>
+<rect class="seq-label-bg" x="404.8" y="961" width="124.5" height="17" rx="4"/>
+<text class="seq-msg-label" x="467" y="969">14. Write audit log</text>
+<line class="seq-msg" x1="296.8" y1="977" x2="637.3" y2="977" marker-end="url(#seq-arrow)"/>
+<line class="seq-divider" x1="280.8" y1="1008" x2="653.3" y2="1008"/>
+<rect class="seq-label-bg" x="432.3" y="999.5" width="69.4" height="17" rx="4"/>
+<text class="seq-msg-label" x="467" y="1008">[Metrics]</text>
+<rect class="seq-label-bg" x="398.2" y="1025" width="137.7" height="17" rx="4"/>
+<text class="seq-msg-label" x="467" y="1033">15. Metrics sink down</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="296.8" y1="1041" x2="637.3" y2="1041" marker-end="url(#seq-cross)"/>
+<rect class="seq-label-bg" x="172.9" y="1107" width="74.7" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="1115">16. Pay now</text>
+<line class="seq-msg" x1="123.6" y1="1123" x2="296.8" y2="1123" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="153.1" y="1141" width="114.3" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="1149">17. Card declined</text>
+<line class="seq-msg" x1="296.8" y1="1157" x2="123.6" y2="1157" marker-end="url(#seq-cross)"/>
+<line class="seq-divider" x1="107.6" y1="1188" x2="312.8" y2="1188"/>
+<rect class="seq-label-bg" x="182.1" y="1179.5" width="56.2" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="1188">[Retry]</text>
+<rect class="seq-label-bg" x="153.1" y="1205" width="114.3" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="1213">18. Retry payment</text>
+<line class="seq-msg" x1="123.6" y1="1221" x2="296.8" y2="1221" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="136.2" y="1287" width="147.9" height="17" rx="4"/>
+<text class="seq-msg-label" x="210.2" y="1295">19. Please log in again</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="296.8" y1="1303" x2="123.6" y2="1303" marker-end="url(#seq-arrow)"/>
+<rect class="seq-label-bg" x="321.5" y="1337" width="120.9" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="1345">20. Async callback</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="467" y1="1353" x2="296.8" y2="1353" marker-end="url(#seq-open)"/>
+<rect class="seq-label-bg" x="336.5" y="1371" width="90.8" height="17" rx="4"/>
+<text class="seq-msg-label" x="381.9" y="1379">21. Heartbeat</text>
+<line class="seq-msg" stroke-dasharray="6 4" x1="467" y1="1387" x2="296.8" y2="1387" marker-end="url(#seq-arrow)"/>
+<circle class="seq-actor" cx="123.6" cy="54" r="8"/>
+<path class="seq-actor-line" d="M 123.6 62 L 123.6 80 M 111.6 70 L 135.6 70 M 123.6 80 L 113.6 93 M 123.6 80 L 133.6 93"/>
+<text class="seq-part-label" x="123.6" y="104">End User</text>
+<circle class="seq-actor" cx="123.6" cy="1429" r="8"/>
+<path class="seq-actor-line" d="M 123.6 1437 L 123.6 1455 M 111.6 1445 L 135.6 1445 M 123.6 1455 L 113.6 1468 M 123.6 1455 L 133.6 1468"/>
+<text class="seq-part-label" x="123.6" y="1479">End User</text>
+<rect class="seq-box" x="250.8" y="42" width="92" height="71" rx="4"/>
+<text class="seq-part-label" x="296.8" y="77.5">Web App</text>
+<rect class="seq-box" x="250.8" y="1417" width="92" height="71" rx="4"/>
+<text class="seq-part-label" x="296.8" y="1452.5">Web App</text>
+<rect class="seq-box" x="418.7" y="42" width="96.6" height="71" rx="4"/>
+<text class="seq-part-label" x="467" y="77.5">API Server</text>
+<rect class="seq-box" x="418.7" y="1417" width="96.6" height="71" rx="4"/>
+<text class="seq-part-label" x="467" y="1452.5">API Server</text>
+<rect class="seq-box" x="591.3" y="42" width="92" height="71" rx="4"/>
+<text class="seq-part-label" x="637.3" y="77.5">DB</text>
+<rect class="seq-box" x="591.3" y="1417" width="92" height="71" rx="4"/>
+<text class="seq-part-label" x="637.3" y="1452.5">DB</text>
+<rect class="seq-box" x="759.3" y="42" width="92" height="71" rx="4"/>
+<text class="seq-part-label" x="805.3" y="77.5">Cache</text>
+<rect class="seq-box" x="759.3" y="1417" width="92" height="71" rx="4"/>
+<text class="seq-part-label" x="805.3" y="1452.5">Cache</text>
 </svg>

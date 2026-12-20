@@ -26,19 +26,24 @@
 <line x1="520.5" y1="47" x2="676.5" y2="47" stroke="#2563eb" stroke-width="2.6"/>
 <line x1="676.5" y1="47" x2="754.5" y2="47" stroke="#2563eb" stroke-width="2.6"/>
 <circle cx="130.5" cy="47" r="10" fill="#2563eb" stroke="#ffffff" stroke-width="2.4"><title>init</title></circle>
+<rect x="112.7" y="61" width="35.6" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="130.5" y="73">init</text>
 <circle cx="208.5" cy="47" r="10" fill="#2563eb" stroke="#ffffff" stroke-width="2.4"><title>setup</title></circle>
 <rect x="186.5" y="13" width="44" height="19" rx="5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.1"/>
 <text class="gg-tag" x="208.5" y="26.5">v0.1</text>
+<rect x="187.5" y="61" width="42" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="208.5" y="73">setup</text>
 <circle cx="286.5" cy="105" r="10" fill="#db2777" stroke="#ffffff" stroke-width="2.4"><title>feat-a</title></circle>
+<rect x="262.3" y="119" width="48.4" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="286.5" y="131">feat-a</text>
 <circle cx="364.5" cy="105" r="15" fill="none" stroke="#db2777" stroke-width="2.4" opacity="0.65"/>
 <circle cx="364.5" cy="105" r="10" fill="#db2777" stroke="#ffffff" stroke-width="2.4"><title>feat-b</title></circle>
 <circle cx="364.5" cy="105" r="3.6" fill="#ffffff"/>
+<rect x="340.3" y="119" width="48.4" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="364.5" y="131">feat-b</text>
 <circle cx="442.5" cy="47" r="10" fill="#2563eb" stroke="#ffffff" stroke-width="2.4"><title>hotfix</title></circle>
 <path d="M 438 42.5 L 447 51.5 M 447 42.5 L 438 51.5" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+<rect x="418.3" y="61" width="48.4" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="442.5" y="73">hotfix</text>
 <circle cx="520.5" cy="47" r="11" fill="#2563eb" stroke="#ffffff" stroke-width="2.4"><title>merge</title></circle>
 <circle cx="520.5" cy="47" r="4.5" fill="#ffffff"/>
@@ -47,13 +52,16 @@
 <circle cx="598.5" cy="163" r="10" fill="#059669" stroke="#ffffff" stroke-width="2.4"><title>rc1</title></circle>
 <rect x="566" y="129" width="65" height="19" rx="5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.1"/>
 <text class="gg-tag" x="598.5" y="142.5">v1.0-rc</text>
+<rect x="583.9" y="177" width="29.2" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="598.5" y="189">rc1</text>
 <circle cx="676.5" cy="47" r="15" fill="none" stroke="#2563eb" stroke-width="2.4" opacity="0.65"/>
 <circle cx="676.5" cy="47" r="10" fill="#2563eb" stroke="#ffffff" stroke-width="2.4"><title>cherry-pick rc1</title></circle>
 <circle cx="676.5" cy="47" r="3.6" fill="#ffffff"/>
+<rect x="655.5" y="61" width="42" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="676.5" y="73">🍒 rc1</text>
 <circle cx="754.5" cy="47" r="10" fill="#2563eb" stroke="#ffffff" stroke-width="2.4"><title>ship</title></circle>
 <rect x="732.5" y="13" width="44" height="19" rx="5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.1"/>
 <text class="gg-tag" x="754.5" y="26.5">v1.0</text>
+<rect x="736.7" y="61" width="35.6" height="16" rx="4" fill="#ffffff" opacity="0.88"/>
 <text class="gg-id" x="754.5" y="73">ship</text>
 </svg>

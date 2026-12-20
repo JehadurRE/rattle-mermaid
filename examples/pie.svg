@@ -13,7 +13,7 @@
 <path d="M 192 216 L 165.7 68.3 A 150 150 0 0 1 192 66 Z" fill="#ec4899" stroke="#ffffff" stroke-width="2"/>
 <text class="pie-pct" x="253.1" y="286.1">77.2%</text>
 <text class="pie-pct" x="119.2" y="158.1">17%</text>
-<text class="pie-pct-out" x="146.6" y="52.2">3%</text>
+<text class="pie-pct-out" x="146.6" y="66.7">3%</text>
 <text class="pie-pct-out" x="177.1" y="46.7">2.8%</text>
 <rect x="384" y="166.5" width="15" height="15" rx="3" fill="#4f46e5"/>
 <text class="pie-legend" x="408" y="174">Dogs — 386 (77.2%)</text>

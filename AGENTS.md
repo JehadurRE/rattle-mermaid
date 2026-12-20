@@ -11,9 +11,10 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (flowchart, sequence, class, st
   for f in tests/*.mmd examples/*.mmd; do ./build/rattle-mermaid "$f" -o "${f%.mmd}.svg"; done
   then review the diff before committing.
 - Never claim proved/verified builds unless a proved build actually ran.
-  Default/release builds are unproved; a --proved build of v0.2.0 was
-  verified on JR's box 20 Dec 2026 (exit 0, zero proof errors, 10.350 s,
-  1.44 GB peak RSS, 403,376-byte binary). Current version: 0.3.0. A --proved build of v0.3.0 has NOT been run yet (JR verifies before tagging).
+  Default/release builds are unproved. Current version: 0.3.0. A --proved
+  build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
+  22.983 s, 2.63 GB peak RSS, 973,360-byte binary, main.verdict
+  generated, on the 8,713-line 10-diagram codebase).
 - Benchmarks in README must be measured, never estimated. Say "not measured"
   when something was not measured.
 

@@ -16,8 +16,8 @@
 <rect class="edge-label-bg" x="82" y="231" width="29" height="18" rx="4"/>
 <text class="edge-label" x="96.5" y="240">Yes</text>
 <path class="edge" d="M 130.3 203.3 Q 172.1 224.9 192.3 267.3" marker-end="url(#arrow)"/>
-<rect class="edge-label-bg" x="155.7" y="221.1" width="22" height="18" rx="4"/>
-<text class="edge-label" x="166.7" y="230.1">No</text>
+<rect class="edge-label-bg" x="166.5" y="210.6" width="22" height="18" rx="4"/>
+<text class="edge-label" x="177.5" y="219.6">No</text>
 <path class="edge" d="M 225.5 296 L 267 296 L 267 172 L 227 172" marker-end="url(#arrow)"/>
 <line class="edge" x1="67.5" y1="320" x2="125.5" y2="384" marker-end="url(#arrow)"/>
 <rect class="node-shape" x="87.5" y="24" width="76" height="48" rx="4"/>

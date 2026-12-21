@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 
-const USAGE: &str = "rattle-mermaid 0.7.0 — Mermaid diagrams to SVG/PNG, in 100% Rattle
+const USAGE: &str = "rattle-mermaid 0.7.1 — Mermaid diagrams to SVG/PNG, in 100% Rattle
 
 USAGE:
     rattle-mermaid [OPTIONS] [FILE]
@@ -209,7 +209,7 @@ fn main() {
         };
         match flag.as_str() {
             "-h" | "--help" => { print!("{}", USAGE); return; }
-            "-V" | "--version" => { println!("rattle-mermaid 0.7.0"); return; }
+            "-V" | "--version" => { println!("rattle-mermaid 0.7.1"); return; }
             "-i" | "--input" => { input_path = Some(value(&mut i)); }
             "-o" | "--output" => { output_path = Some(value(&mut i)); }
             "-t" | "--theme" => { opts.theme = value(&mut i); base_opts.theme = opts.theme.clone(); }
@@ -22256,12 +22256,15 @@ pub fn render_wardley(source: &str) -> Result<String, String> {
 // choice + fixed-Huffman DEFLATE with LZ77, stored-block fallback).
 // Text uses embedded glyph outlines (see PNG_FONT below): Latin,
 // Latin-1, common symbols/arrows and the Bengali block. Bengali gets
-// basic pre-base matra reordering (i/e/ai signs move before their
-// consonant cluster; o/au split around it) but no conjunct ligature
-// shaping: virama clusters draw with an explicit halant and there is
-// no reph form. Codepoints outside the embedded set (e.g. emoji)
-// draw as a hollow .notdef box. The handDrawn look's turbulence
-// displacement filter is not applied in PNG output.
+// real conjunct ligature shaping (v0.7.1): HarfBuzz-shaped Noto Sans
+// Bengali ligature outlines for 189 conjunct/ya-phala/ra-phala/reph
+// clusters plus per-cluster matra variants and mark positions are
+// embedded under synthetic codepoints 0xF0000+; rare unmapped clusters
+// fall back to stacked composition. Pre-base matras (i/e/ai) reorder
+// before their cluster; o/au split around it. Codepoints outside the
+// embedded set draw as a hollow .notdef box (common emoji have
+// monochrome glyphs). The handDrawn look's turbulence displacement
+// filter is not applied in PNG output.
 
 #[derive(Clone)]
 struct PngPaint {
@@ -23321,7 +23324,9 @@ fn png_path_parse(d: &str) -> (Vec<Vec<(f64, f64)>>, Vec<bool>) {
 
 // ---- embedded glyph outlines ----
 // Outlines derived from Liberation Sans (Latin/symbols), DejaVu Sans
-// (arrows/check/star fallback) and Noto Sans Bengali (Bengali block),
+// (arrows/check/star fallback) and Noto Sans Bengali (Bengali block
+// plus, at 0xF0000+, HarfBuzz-shaped conjunct ligature glyphs and
+// matra variants; see png_bn_ligature),
 // flattened and quantized to 1/256 em. Record stream, sorted by
 // codepoint: varint(cp delta), varint(record len), record =
 // varint(advance), varint(contour count), per contour
@@ -23865,7 +23870,10 @@ fn png_symbol_glyph(cp: u32) -> Option<(f64, Vec<Vec<(f64, f64)>>)> {
     Some((adv, contours))
 }
 
-// ----- Bengali conjunct shaping (v0.7.0) -----
+// ----- Bengali conjunct shaping (v0.7.0 composition, v0.7.1 ligatures) -----
+// Mapped clusters draw as one real Noto Sans Bengali ligature glyph
+// (png_bn_ligature below). The stacked composition in png_bn_emit_cons
+// remains only as the fallback for rare unmapped clusters.
 // A shaped unit: (codepoint, x offset em, y offset em, x scale,
 // y scale, advance em or -1 for the glyph's own advance).
 
@@ -23977,6 +23985,313 @@ fn png_bn_emit_cons(
     out.push((last, 0.0, 0.0, 1.0, 1.0, -1.0));
 }
 
+// ----- Bengali ligature table (v0.7.1) -----
+// Real Noto Sans Bengali ligature outlines, HarfBuzz-shaped at
+// codegen time and embedded in PNG_FONT under synthetic codepoints
+// 0xF0000+ (never runtime font files). Per cluster: ligature glyph,
+// ি/ী variant glyphs, and ু/ূ/ৃ/ঁ variant glyphs with the mark's
+// absolute x position (em) from the cluster start, so matras attach
+// exactly where the font puts them. Key packs up to 3 consonant
+// codepoints (12 bits each) plus the count.
+
+struct PngBnLig {
+    glyph: u32, i: u32, ii: u32,
+    u: u32, u_abs: f64, uu: u32, uu_abs: f64,
+    ri: u32, ri_abs: f64, candra: u32, candra_abs: f64,
+}
+
+fn png_bn_key(cons: &Vec<u32>) -> u64 {
+    let mut k: u64 = (cons.len() as u64) << 36;
+    let mut i = 0usize;
+    while i < cons.len() && i < 3 {
+        k |= (cons[i] as u64) << (24 - 12 * i);
+        i += 1;
+    }
+    k
+}
+
+fn png_bn_ligature(cons: &Vec<u32>) -> Option<PngBnLig> {
+    let (glyph, i, ii, u, u_abs, uu, uu_abs, ri, ri_abs, candra, candra_abs) = match png_bn_key(cons) {
+        0x1995000000 => (0x995, 0x9bf, 0x9c0, 0x9c1, 0.587, 0x9c2, 0.587, 0x9c3, 0.587, 0x981, 0.587), // ক
+        0x2995995000 => (0xf0000, 0x9bf, 0x9c0, 0xf00bf, 0.551, 0xf00c0, 0.551, 0xf00c1, 0.551, 0x981, 0.551), // ক্ক
+        0x29959a4000 => (0xf0001, 0xf00c2, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.603), // ক্ত
+        0x29959af000 => (0xf0002, 0x9bf, 0x9c0, 0x9c1, 0.587, 0x9c2, 0.587, 0x9c3, 0.587, 0x981, 0.587), // ক্য
+        0x29959b0000 => (0xf0003, 0xf00c2, 0x9c0, 0x9c1, 0.715, 0x9c2, 0.715, 0x9c3, 0.715, 0x981, 0.715), // ক্র
+        0x29959b2000 => (0xf0004, 0x9bf, 0x9c0, 0xf00bf, 0.603, 0xf00c0, 0.603, 0xf00c1, 0.603, 0x981, 0.603), // ক্ল
+        0x29959b7000 => (0xf0005, 0xf00c2, 0x9c0, 0x9c1, 0.709, 0x9c2, 0.709, 0x9c3, 0.709, 0x981, 0.709), // ক্ষ
+        0x39959b79ae => (0xf0006, 0xf00c3, 0x9c0, 0xf00c4, 1.066, 0xf00c5, 1.066, 0xf00c6, 1.066, 0x981, 1.066), // ক্ষ্ম
+        0x39959b79af => (0xf0007, 0xf00c2, 0x9c0, 0x9c1, 0.709, 0x9c2, 0.709, 0x9c3, 0.709, 0x981, 0.709), // ক্ষ্য
+        0x1996000000 => (0x996, 0x9bf, 0x9c0, 0x9c1, 0.696, 0x9c2, 0.696, 0x9c3, 0.696, 0x981, 0.635), // খ
+        0x29969af000 => (0xf0008, 0x9bf, 0x9c0, 0x9c1, 0.696, 0x9c2, 0.696, 0x9c3, 0.696, 0x981, 0.635), // খ্য
+        0x29969b0000 => (0xf0009, 0x9bf, 0x9c0, 0xf00c4, 0.696, 0xf00c5, 0.696, 0xf00c6, 0.696, 0x981, 0.635), // খ্র
+        0x1997000000 => (0x997, 0x9bf, 0x9c0, 0x9c1, 0.656, 0x9c2, 0.656, 0x9c3, 0.656, 0x981, 0.595), // গ
+        0x29979af000 => (0xf000a, 0x9bf, 0x9c0, 0x9c1, 0.911, 0x9c2, 0.656, 0x9c3, 0.656, 0x981, 0.595), // গ্য
+        0x29979b0000 => (0xf000b, 0x9bf, 0x9c0, 0x9c1, 0.727, 0x9c2, 0.727, 0xf00c1, 0.727, 0x981, 0.666), // গ্র
+        0x1998000000 => (0x998, 0x9bf, 0x9c0, 0x9c1, 0.631, 0x9c2, 0.631, 0x9c3, 0.631, 0x981, 0.631), // ঘ
+        0x29989af000 => (0xf000c, 0x9bf, 0x9c0, 0x9c1, 0.631, 0x9c2, 0.631, 0x9c3, 0.631, 0x981, 0.631), // ঘ্য
+        0x29989b0000 => (0xf000d, 0x9bf, 0x9c0, 0xf00c4, 0.69, 0xf00c5, 0.69, 0xf00c6, 0.69, 0x981, 0.69), // ঘ্র
+        0x1999000000 => (0x999, 0x9bf, 0x9c0, 0xf00c7, 0.616, 0xf00c8, 0.616, 0x9c3, 0.616, 0x981, 0.562), // ঙ
+        0x2999995000 => (0xf000e, 0x9bf, 0x9c0, 0x9c1, 0.507, 0x9c2, 0.507, 0x9c3, 0.507, 0x981, 0.507), // ঙ্ক
+        0x2999997000 => (0xf000f, 0xf00c2, 0x9c0, 0x9c1, 0.737, 0x9c2, 0.737, 0x9c3, 0.737, 0x981, 0.55), // ঙ্গ
+        0x29999af000 => (0xf0010, 0x9bf, 0x9c0, 0xf00c7, 0.616, 0xf00c8, 0.616, 0x9c3, 0.616, 0x981, 0.562), // ঙ্য
+        0x29999b0000 => (0xf0011, 0x9bf, 0x9c0, 0xf00bf, 0.695, 0xf00c0, 0.695, 0xf00c1, 0.695, 0x981, 0.562), // ঙ্র
+        0x199a000000 => (0x99a, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0x981, 0.427), // চ
+        0x299a99a000 => (0xf0012, 0xf00c2, 0x9c0, 0xf00c9, 0.778, 0xf00ca, 0.778, 0x9c3, 0.778, 0x981, 0.722), // চ্চ
+        0x299a99b000 => (0xf0013, 0xf00cb, 0x9c0, 0xf00c7, 0.888, 0xf00c8, 0.888, 0x9c3, 0.888, 0x981, 0.811), // চ্ছ
+        0x299a9af000 => (0xf0014, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0x981, 0.427), // চ্য
+        0x299a9b0000 => (0xf0015, 0x9bf, 0x9c0, 0xf00cc, 0.671, 0xf00cd, 0.671, 0xf00ce, 0.671, 0x981, 0.535), // চ্র
+        0x199b000000 => (0x99b, 0x9bf, 0x9c0, 0xf00c7, 0.591, 0xf00c8, 0.591, 0x9c3, 0.591, 0x981, 0.514), // ছ
+        0x299b9af000 => (0xf0016, 0x9bf, 0x9c0, 0xf00c7, 0.591, 0xf00c8, 0.591, 0x9c3, 0.591, 0x981, 0.514), // ছ্য
+        0x299b9b0000 => (0xf0017, 0x9bf, 0x9c0, 0xf00cc, 0.663, 0xf00cd, 0.663, 0xf00ce, 0.663, 0x981, 0.585), // ছ্র
+        0x199c000000 => (0x99c, 0xf00c2, 0x9c0, 0x9c1, 0.929, 0x9c2, 0.929, 0x9c3, 0.929, 0x981, 0.844), // জ
+        0x299c99c000 => (0xf0018, 0xf00c3, 0x9c0, 0x9c1, 1.336, 0x9c2, 1.336, 0x9c3, 1.336, 0x981, 1.109), // জ্জ
+        0x299c99e000 => (0xf0019, 0xf00cb, 0x9c0, 0x9c1, 0.901, 0x9c2, 0.901, 0x9c3, 0.901, 0x981, 0.719), // জ্ঞ
+        0x299c9ac000 => (0xf001a, 0xf00c2, 0x9c0, 0xf00c4, 0.977, 0xf00c5, 0.977, 0xf00c6, 0.977, 0x981, 0.844), // জ্ব
+        0x299c9af000 => (0xf001b, 0xf00c2, 0x9c0, 0x9c1, 0.929, 0x9c2, 0.929, 0x9c3, 0.929, 0x981, 0.844), // জ্য
+        0x299c9b0000 => (0xf001c, 0xf00c2, 0x9c0, 0xf00c4, 0.91, 0xf00c5, 0.91, 0xf00c6, 0.91, 0x981, 0.841), // জ্র
+        0x199d000000 => (0x99d, 0xf00c2, 0x9c0, 0x9c1, 0.587, 0x9c2, 0.587, 0x9c3, 0.587, 0x981, 0.733), // ঝ
+        0x299d9af000 => (0xf001d, 0xf00c2, 0x9c0, 0x9c1, 0.587, 0x9c2, 0.587, 0x9c3, 0.587, 0x981, 0.733), // ঝ্য
+        0x299d9b0000 => (0xf001e, 0xf00c2, 0x9c0, 0xf00c4, 0.653, 0xf00c5, 0.653, 0xf00c6, 0.653, 0x981, 0.799), // ঝ্র
+        0x199e000000 => (0x99e, 0xf00c2, 0x9c0, 0x9c1, 0.764, 0x9c2, 0.764, 0x9c3, 0.764, 0x981, 0.762), // ঞ
+        0x299e99a000 => (0xf001f, 0x9bf, 0x9c0, 0x9c1, 0.59, 0x9c2, 0.59, 0x9c3, 0.59, 0x981, 0.59), // ঞ্চ
+        0x299e99c000 => (0xf0020, 0xf00c2, 0x9c0, 0x9c1, 0.865, 0x9c2, 0.865, 0x9c3, 0.865, 0x981, 0.635), // ঞ্জ
+        0x299e9af000 => (0xf0021, 0xf00c2, 0x9c0, 0x9c1, 0.764, 0x9c2, 0.764, 0x9c3, 0.764, 0x981, 0.762), // ঞ্য
+        0x299e9b0000 => (0xf0022, 0xf00c2, 0x9c0, 0x9c1, 1.019, 0x9c2, 1.019, 0x9c3, 1.019, 0x981, 0.762), // ঞ্র
+        0x199f000000 => (0x99f, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0xf00cf, 0.567), // ট
+        0x299f99f000 => (0xf0023, 0x9bf, 0xf00d0, 0xf00c4, 0.537, 0xf00c5, 0.537, 0xf00c6, 0.537, 0xf00cf, 0.648), // ট্ট
+        0x299f9af000 => (0xf0024, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0xf00cf, 0.567), // ট্য
+        0x299f9b0000 => (0xf0025, 0x9bf, 0xf00d0, 0xf00cc, 0.671, 0xf00cd, 0.671, 0xf00ce, 0.671, 0xf00cf, 0.675), // ট্র
+        0x19a0000000 => (0x9a0, 0x9bf, 0xf00d1, 0x9c1, 0.513, 0x9c2, 0.513, 0x9c3, 0.513, 0x981, 0.591), // ঠ
+        0x29a09af000 => (0xf0026, 0x9bf, 0x9c0, 0x9c1, 0.513, 0x9c2, 0.513, 0x9c3, 0.513, 0x981, 0.591), // ঠ্য
+        0x29a09b0000 => (0xf0027, 0xf00c2, 0xf00d1, 0xf00cc, 0.695, 0xf00cd, 0.695, 0xf00ce, 0.695, 0x981, 0.727), // ঠ্র
+        0x19a1000000 => (0x9a1, 0x9bf, 0x9c0, 0xf00c7, 0.606, 0xf00c8, 0.606, 0x9c3, 0.606, 0x981, 0.538), // ড
+        0x29a19a1000 => (0xf0028, 0xf00d2, 0x9c0, 0xf00c7, 1.042, 0xf00c8, 1.042, 0x9c3, 1.042, 0x981, 0.973), // ড্ড
+        0x29a19af000 => (0xf0029, 0x9bf, 0x9c0, 0xf00c7, 0.606, 0xf00c8, 0.606, 0x9c3, 0.606, 0x981, 0.538), // ড্য
+        0x29a19b0000 => (0xf002a, 0x9bf, 0x9c0, 0xf00cc, 0.708, 0xf00cd, 0.708, 0xf00ce, 0.708, 0x981, 0.538), // ড্র
+        0x19a2000000 => (0x9a2, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0x981, 0.427), // ঢ
+        0x29a29af000 => (0xf002b, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0x981, 0.427), // ঢ্য
+        0x29a29b0000 => (0xf002c, 0x9bf, 0x9c0, 0xf00cc, 0.671, 0xf00cd, 0.671, 0xf00ce, 0.671, 0x981, 0.535), // ঢ্র
+        0x19a3000000 => (0x9a3, 0x9bf, 0x9c0, 0x9c1, 0.62, 0x9c2, 0.62, 0x9c3, 0.62, 0x981, 0.559), // ণ
+        0x29a399f000 => (0xf002d, 0x9bf, 0xf00d0, 0xf00c9, 0.78, 0xf00ca, 0.78, 0x9c3, 0.78, 0xf00cf, 0.864), // ণ্ট
+        0x29a39a1000 => (0xf002e, 0xf00c2, 0x9c0, 0xf00c7, 0.64, 0xf00c8, 0.64, 0x9c3, 0.64, 0x981, 0.567), // ণ্ড
+        0x29a39af000 => (0xf002f, 0x9bf, 0x9c0, 0x9c1, 0.62, 0x9c2, 0.62, 0x9c3, 0.62, 0x981, 0.559), // ণ্য
+        0x29a39b0000 => (0xf0030, 0x9bf, 0x9c0, 0xf00bf, 0.636, 0xf00c0, 0.636, 0xf00c1, 0.636, 0x981, 0.575), // ণ্র
+        0x19a4000000 => (0x9a4, 0x9bf, 0x9c0, 0xf00c9, 0.599, 0xf00ca, 0.599, 0x9c3, 0.599, 0x981, 0.55), // ত
+        0x29a49a4000 => (0xf0031, 0xf00c2, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.593), // ত্ত
+        0x29a49a5000 => (0xf0032, 0xf00c2, 0x9c0, 0x9c1, 0.771, 0x9c2, 0.771, 0x9c3, 0.771, 0x981, 0.71), // ত্থ
+        0x29a49ac000 => (0xf0033, 0x9bf, 0x9c0, 0xf00c4, 0.622, 0xf00c5, 0.622, 0xf00c6, 0.622, 0x981, 0.526), // ত্ব
+        0x29a49ae000 => (0xf0034, 0xf00cb, 0x9c0, 0xf00c4, 0.901, 0xf00c5, 0.901, 0xf00c6, 0.901, 0x981, 0.901), // ত্ম
+        0x29a49af000 => (0xf0035, 0x9bf, 0x9c0, 0xf00c9, 0.599, 0xf00ca, 0.599, 0x9c3, 0.599, 0x981, 0.55), // ত্য
+        0x29a49b0000 => (0xf0036, 0x9bf, 0x9c0, 0x9c1, 0.715, 0x9c2, 0.715, 0x9c3, 0.715, 0x981, 0.616), // ত্র
+        0x19a5000000 => (0x9a5, 0x9bf, 0x9c0, 0x9c1, 0.645, 0x9c2, 0.645, 0x9c3, 0.645, 0x981, 0.584), // থ
+        0x29a59af000 => (0xf0037, 0x9bf, 0x9c0, 0x9c1, 0.645, 0x9c2, 0.645, 0x9c3, 0.645, 0x981, 0.584), // থ্য
+        0x29a59b0000 => (0xf0038, 0x9bf, 0x9c0, 0x9c1, 0.677, 0x9c2, 0.677, 0xf00c6, 0.677, 0x981, 0.617), // থ্র
+        0x19a6000000 => (0x9a6, 0x9bf, 0x9c0, 0x9c1, 0.615, 0x9c2, 0.615, 0x9c3, 0.615, 0x981, 0.479), // দ
+        0x29a69a6000 => (0xf0039, 0xf00cb, 0x9c0, 0x9c1, 0.844, 0x9c2, 0.844, 0x9c3, 0.844, 0x981, 0.709), // দ্দ
+        0x29a69a7000 => (0xf003a, 0x9bf, 0x9c0, 0xf00c4, 0.617, 0xf00c5, 0.617, 0xf00c6, 0.617, 0x981, 0.617), // দ্ধ
+        0x29a69ac000 => (0xf003b, 0x9bf, 0x9c0, 0xf00c4, 0.617, 0xf00c5, 0.617, 0xf00c6, 0.617, 0x981, 0.494), // দ্ব
+        0x29a69ad000 => (0xf003c, 0x9bf, 0x9c0, 0xf00c4, 0.64, 0xf00c5, 0.64, 0xf00c6, 0.64, 0x981, 0.577), // দ্ভ
+        0x29a69af000 => (0xf003d, 0x9bf, 0x9c0, 0x9c1, 0.615, 0x9c2, 0.615, 0x9c3, 0.615, 0x981, 0.479), // দ্য
+        0x29a69b0000 => (0xf003e, 0x9bf, 0x9c0, 0x9c1, 0.72, 0x9c2, 0.72, 0xf00c1, 0.73, 0x981, 0.606), // দ্র
+        0x19a7000000 => (0x9a7, 0x9bf, 0x9c0, 0x9c1, 0.596, 0x9c2, 0.596, 0x9c3, 0.596, 0x981, 0.596), // ধ
+        0x29a79ac000 => (0xf003f, 0xf00c3, 0x9c0, 0x9c1, 0.977, 0x9c2, 0.977, 0x9c3, 0.977, 0x981, 0.977), // ধ্ব
+        0x29a79af000 => (0xf0040, 0x9bf, 0x9c0, 0x9c1, 0.596, 0x9c2, 0.596, 0x9c3, 0.596, 0x981, 0.596), // ধ্য
+        0x29a79b0000 => (0xf0041, 0x9bf, 0x9c0, 0x9c1, 0.663, 0x9c2, 0.663, 0xf00c6, 0.663, 0x981, 0.663), // ধ্র
+        0x19a8000000 => (0x9a8, 0x9bf, 0x9c0, 0x9c1, 0.604, 0x9c2, 0.604, 0x9c3, 0.604, 0x981, 0.604), // ন
+        0x29a89a4000 => (0xf0042, 0xf00c2, 0x9c0, 0x9c1, 0.721, 0xf00c5, 0.636, 0xf00c6, 0.636, 0x981, 0.633), // ন্ত
+        0x39a89a49af => (0xf0043, 0xf00c2, 0x9c0, 0x9c1, 0.976, 0xf00c5, 0.636, 0xf00c6, 0.636, 0x981, 0.633), // ন্ত্য
+        0x39a89a49b0 => (0xf0044, 0xf00c2, 0x9c0, 0xf00c4, 0.693, 0xf00c5, 0.693, 0xf00c6, 0.693, 0x981, 0.597), // ন্ত্র
+        0x29a89a6000 => (0xf0045, 0xf00cb, 0x9c0, 0x9c1, 0.908, 0x9c2, 0.908, 0x9c3, 0.908, 0x981, 0.772), // ন্দ
+        0x39a89a69b0 => (0xf0046, 0xf00cb, 0x9c0, 0xf00bf, 0.906, 0xf00c0, 0.906, 0xf00c1, 0.906, 0x981, 0.772), // ন্দ্র
+        0x29a89a7000 => (0xf0047, 0x9bf, 0x9c0, 0x9c1, 0.612, 0x9c2, 0.612, 0x9c3, 0.612, 0x981, 0.612), // ন্ধ
+        0x29a89a8000 => (0xf0048, 0x9bf, 0x9c0, 0xf00bf, 0.604, 0xf00c0, 0.604, 0xf00c1, 0.604, 0x981, 0.604), // ন্ন
+        0x29a89ac000 => (0xf0049, 0x9bf, 0x9c0, 0x9c1, 0.612, 0x9c2, 0.612, 0x9c3, 0.612, 0x981, 0.612), // ন্ব
+        0x29a89ae000 => (0xf004a, 0xf00c2, 0x9c0, 0xf00bf, 0.807, 0xf00c0, 0.807, 0xf00c1, 0.807, 0x981, 0.807), // ন্ম
+        0x29a89af000 => (0xf004b, 0x9bf, 0x9c0, 0x9c1, 0.604, 0x9c2, 0.604, 0x9c3, 0.604, 0x981, 0.604), // ন্য
+        0x29a89b0000 => (0xf004c, 0x9bf, 0x9c0, 0xf00bf, 0.663, 0xf00c0, 0.663, 0xf00c1, 0.663, 0x981, 0.663), // ন্র
+        0x19aa000000 => (0x9aa, 0x9bf, 0x9c0, 0x9c1, 0.716, 0x9c2, 0.716, 0x9c3, 0.716, 0x981, 0.655), // প
+        0x29aa9a4000 => (0xf004d, 0x9bf, 0x9c0, 0xf00c4, 0.661, 0xf00c5, 0.661, 0xf00c6, 0.661, 0x981, 0.655), // প্ত
+        0x29aa9aa000 => (0xf004e, 0x9bf, 0x9c0, 0xf00bf, 0.731, 0xf00c0, 0.731, 0xf00c1, 0.731, 0x981, 0.67), // প্প
+        0x29aa9af000 => (0xf004f, 0x9bf, 0x9c0, 0x9c1, 0.716, 0x9c2, 0.716, 0x9c3, 0.716, 0x981, 0.655), // প্য
+        0x29aa9b0000 => (0xf0050, 0xf00c2, 0x9c0, 0xf00bf, 0.755, 0xf00c0, 0.755, 0xf00c1, 0.755, 0x981, 0.694), // প্র
+        0x29aa9b2000 => (0xf0051, 0x9bf, 0x9c0, 0x9c1, 0.716, 0x9c2, 0.716, 0x9c3, 0.716, 0x981, 0.655), // প্ল
+        0x29aa9b8000 => (0xf0052, 0xf00d2, 0x9c0, 0x9c1, 1.071, 0x9c2, 1.071, 0x9c3, 1.071, 0x981, 1.071), // প্স
+        0x19ab000000 => (0x9ab, 0xf00c2, 0x9c0, 0x9c1, 0.617, 0x9c2, 0.617, 0x9c3, 0.617, 0x981, 0.617), // ফ
+        0x29ab9af000 => (0xf0053, 0xf00c2, 0x9c0, 0x9c1, 0.617, 0x9c2, 0.617, 0x9c3, 0.617, 0x981, 0.617), // ফ্য
+        0x29ab9b0000 => (0xf0054, 0xf00c2, 0x9c0, 0xf00c4, 0.678, 0xf00c5, 0.678, 0xf00c6, 0.678, 0x981, 0.678), // ফ্র
+        0x19ac000000 => (0x9ac, 0x9bf, 0x9c0, 0x9c1, 0.596, 0x9c2, 0.596, 0x9c3, 0.596, 0x981, 0.596), // ব
+        0x29ac9a6000 => (0xf0055, 0xf00c2, 0x9c0, 0x9c1, 0.887, 0x9c2, 0.887, 0x9c3, 0.887, 0x981, 0.751), // ব্দ
+        0x29ac9a7000 => (0xf0056, 0x9bf, 0x9c0, 0xf00bf, 0.553, 0xf00c0, 0.553, 0xf00c1, 0.553, 0x981, 0.553), // ব্ধ
+        0x29ac9ac000 => (0xf0057, 0xf00c3, 0x9c0, 0x9c1, 0.977, 0x9c2, 0.977, 0x9c3, 0.977, 0x981, 0.977), // ব্ব
+        0x29ac9af000 => (0xf0058, 0x9bf, 0x9c0, 0x9c1, 0.596, 0x9c2, 0.596, 0x9c3, 0.596, 0x981, 0.596), // ব্য
+        0x29ac9b0000 => (0xf0059, 0x9bf, 0x9c0, 0x9c1, 0.663, 0xf00c5, 0.663, 0xf00c6, 0.663, 0x981, 0.663), // ব্র
+        0x29ac9b2000 => (0xf005a, 0x9bf, 0x9c0, 0xf00bf, 0.603, 0xf00c0, 0.603, 0xf00c1, 0.603, 0x981, 0.603), // ব্ল
+        0x19ad000000 => (0x9ad, 0x9bf, 0x9c0, 0xf00c9, 0.606, 0xf00ca, 0.606, 0x9c3, 0.606, 0x981, 0.556), // ভ
+        0x29ad9af000 => (0xf005b, 0x9bf, 0x9c0, 0xf00c9, 0.606, 0xf00ca, 0.606, 0x9c3, 0.606, 0x981, 0.556), // ভ্য
+        0x29ad9b0000 => (0xf005c, 0x9bf, 0x9c0, 0x9c1, 0.706, 0x9c2, 0.706, 0x9c3, 0.706, 0x981, 0.577), // ভ্র
+        0x19ae000000 => (0x9ae, 0x9bf, 0x9c0, 0x9c1, 0.622, 0x9c2, 0.622, 0x9c3, 0.622, 0x981, 0.622), // ম
+        0x29ae9a8000 => (0xf005d, 0x9bf, 0x9c0, 0x9c1, 0.605, 0x9c2, 0.605, 0x9c3, 0.605, 0x981, 0.522), // ম্ন
+        0x29ae9aa000 => (0xf005e, 0xf00c3, 0x9c0, 0x9c1, 1.147, 0x9c2, 1.147, 0x9c3, 1.147, 0x981, 1.087), // ম্প
+        0x39ae9aa9b0 => (0xf005f, 0xf00c3, 0x9c0, 0xf00bf, 1.147, 0xf00c0, 1.147, 0xf00c1, 1.147, 0x981, 1.087), // ম্প্র
+        0x29ae9ac000 => (0xf0060, 0x9bf, 0x9c0, 0x9c1, 0.613, 0x9c2, 0.613, 0x9c3, 0.613, 0x981, 0.522), // ম্ব
+        0x29ae9ad000 => (0xf0061, 0xf00c2, 0x9c0, 0xf00c4, 0.642, 0xf00c5, 0.642, 0xf00c6, 0.642, 0x981, 0.627), // ম্ভ
+        0x29ae9ae000 => (0xf0062, 0xf00cb, 0x9c0, 0x9c1, 0.869, 0x9c2, 0.869, 0x9c3, 0.869, 0x981, 0.869), // ম্ম
+        0x29ae9af000 => (0xf0063, 0x9bf, 0x9c0, 0x9c1, 0.622, 0x9c2, 0.622, 0x9c3, 0.622, 0x981, 0.622), // ম্য
+        0x29ae9b0000 => (0xf0064, 0x9bf, 0x9c0, 0xf00c4, 0.654, 0xf00c5, 0.654, 0xf00c6, 0.654, 0x981, 0.654), // ম্র
+        0x29ae9b2000 => (0xf0065, 0x9bf, 0x9c0, 0x9c1, 0.63, 0x9c2, 0.63, 0x9c3, 0.63, 0x981, 0.537), // ম্ল
+        0x19af000000 => (0x9af, 0x9bf, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.626), // য
+        0x29af9af000 => (0xf0066, 0x9bf, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.626), // য্য
+        0x29af9b0000 => (0xf0067, 0x9bf, 0x9c0, 0xf00c4, 0.687, 0xf00c5, 0.687, 0xf00c6, 0.687, 0x981, 0.687), // য্র
+        0x19b0000000 => (0x9b0, 0x9bf, 0x9c0, 0x9c1, 0.596, 0x9c2, 0.596, 0x9c3, 0.596, 0x981, 0.596), // র
+        0x29b0995000 => (0xf0068, 0x9bf, 0x9c0, 0x9c1, 0.587, 0x9c2, 0.587, 0x9c3, 0.587, 0x981, 0.587), // র্ক
+        0x29b0996000 => (0xf0069, 0x9bf, 0x9c0, 0x9c1, 0.696, 0x9c2, 0.696, 0x9c3, 0.696, 0x981, 0.635), // র্খ
+        0x29b0997000 => (0xf006a, 0x9bf, 0x9c0, 0x9c1, 0.656, 0x9c2, 0.656, 0x9c3, 0.656, 0x981, 0.595), // র্গ
+        0x29b0998000 => (0xf006b, 0x9bf, 0x9c0, 0x9c1, 0.631, 0x9c2, 0.631, 0x9c3, 0.631, 0x981, 0.631), // র্ঘ
+        0x29b0999000 => (0xf006c, 0x9bf, 0x9c0, 0xf00c7, 0.616, 0xf00c8, 0.616, 0x9c3, 0.616, 0x981, 0.562), // র্ঙ
+        0x29b099a000 => (0xf006d, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0x981, 0.427), // র্চ
+        0x29b099b000 => (0xf006e, 0x9bf, 0x9c0, 0xf00c7, 0.591, 0xf00c8, 0.591, 0x9c3, 0.591, 0x981, 0.514), // র্ছ
+        0x29b099c000 => (0xf006f, 0xf00c2, 0x9c0, 0x9c1, 0.929, 0x9c2, 0.929, 0x9c3, 0.929, 0x981, 0.844), // র্জ
+        0x29b099d000 => (0xf0070, 0xf00c2, 0x9c0, 0x9c1, 0.587, 0x9c2, 0.587, 0x9c3, 0.587, 0x981, 0.733), // র্ঝ
+        0x29b099e000 => (0xf0071, 0xf00c2, 0x9c0, 0x9c1, 0.764, 0x9c2, 0.764, 0x9c3, 0.764, 0x981, 0.762), // র্ঞ
+        0x29b099f000 => (0xf0072, 0x9bf, 0xf00d0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0xf00cf, 0.567), // র্ট
+        0x29b09a0000 => (0xf0073, 0x9bf, 0xf00d1, 0x9c1, 0.513, 0x9c2, 0.513, 0x9c3, 0.513, 0x981, 0.591), // র্ঠ
+        0x29b09a1000 => (0xf0074, 0x9bf, 0x9c0, 0xf00c7, 0.606, 0xf00c8, 0.606, 0x9c3, 0.606, 0x981, 0.538), // র্ড
+        0x29b09a2000 => (0xf0075, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0x981, 0.427), // র্ঢ
+        0x29b09a3000 => (0xf0076, 0x9bf, 0x9c0, 0x9c1, 0.62, 0x9c2, 0.62, 0x9c3, 0.62, 0x981, 0.559), // র্ণ
+        0x29b09a4000 => (0xf0077, 0x9bf, 0x9c0, 0xf00c9, 0.599, 0xf00ca, 0.599, 0x9c3, 0.599, 0x981, 0.55), // র্ত
+        0x29b09a5000 => (0xf0078, 0x9bf, 0x9c0, 0x9c1, 0.645, 0x9c2, 0.645, 0x9c3, 0.645, 0x981, 0.584), // র্থ
+        0x29b09a6000 => (0xf0079, 0x9bf, 0x9c0, 0x9c1, 0.615, 0x9c2, 0.615, 0x9c3, 0.615, 0x981, 0.479), // র্দ
+        0x29b09a7000 => (0xf007a, 0x9bf, 0x9c0, 0x9c1, 0.596, 0x9c2, 0.596, 0x9c3, 0.596, 0x981, 0.596), // র্ধ
+        0x29b09a8000 => (0xf007b, 0x9bf, 0x9c0, 0x9c1, 0.604, 0x9c2, 0.604, 0x9c3, 0.604, 0x981, 0.604), // র্ন
+        0x29b09aa000 => (0xf007c, 0x9bf, 0x9c0, 0x9c1, 0.716, 0x9c2, 0.716, 0x9c3, 0.716, 0x981, 0.655), // র্প
+        0x29b09ab000 => (0xf007d, 0xf00c2, 0x9c0, 0x9c1, 0.617, 0x9c2, 0.617, 0x9c3, 0.617, 0x981, 0.617), // র্ফ
+        0x29b09ac000 => (0xf007e, 0x9bf, 0x9c0, 0x9c1, 0.596, 0x9c2, 0.596, 0x9c3, 0.596, 0x981, 0.596), // র্ব
+        0x29b09ad000 => (0xf007f, 0x9bf, 0x9c0, 0xf00c9, 0.606, 0xf00ca, 0.606, 0x9c3, 0.606, 0x981, 0.556), // র্ভ
+        0x29b09ae000 => (0xf0080, 0x9bf, 0x9c0, 0x9c1, 0.622, 0x9c2, 0.622, 0x9c3, 0.622, 0x981, 0.622), // র্ম
+        0x29b09af000 => (0xf0081, 0x9bf, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.626), // র্য
+        0x29b09b2000 => (0xf0082, 0xf00c2, 0x9c0, 0x9c1, 0.731, 0x9c2, 0.731, 0x9c3, 0.731, 0x981, 0.731), // র্ল
+        0x29b09b6000 => (0xf0083, 0x9bf, 0x9c0, 0x9c1, 0.677, 0x9c2, 0.677, 0x9c3, 0.677, 0x981, 0.616), // র্শ
+        0x29b09b7000 => (0xf0084, 0x9bf, 0x9c0, 0x9c1, 0.633, 0x9c2, 0.633, 0x9c3, 0.633, 0x981, 0.633), // র্ষ
+        0x29b09b8000 => (0xf0085, 0x9bf, 0x9c0, 0x9c1, 0.682, 0x9c2, 0.682, 0x9c3, 0.682, 0x981, 0.682), // র্স
+        0x29b09b9000 => (0xf0086, 0x9bf, 0x9c0, 0x9c1, 0.53, 0xf00ca, 0.44, 0x9c3, 0.53, 0x981, 0.405), // র্হ
+        0x29b09dc000 => (0xf0087, 0x9bf, 0x9c0, 0x9c1, 0.712, 0x9c2, 0.712, 0x9c3, 0.712, 0x981, 0.538), // র্ড়
+        0x29b09dd000 => (0xf0088, 0x9bf, 0x9c0, 0x9c1, 0.567, 0x9c2, 0.567, 0x9c3, 0.567, 0x981, 0.427), // র্ঢ়
+        0x29b09df000 => (0xf0089, 0x9bf, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.626), // র্য়
+        0x19b2000000 => (0x9b2, 0xf00c2, 0x9c0, 0x9c1, 0.731, 0x9c2, 0.731, 0x9c3, 0.731, 0x981, 0.731), // ল
+        0x29b2995000 => (0xf008a, 0xf00c2, 0x9c0, 0xf00bf, 0.724, 0xf00c0, 0.724, 0xf00c1, 0.724, 0x981, 0.724), // ল্ক
+        0x29b2997000 => (0xf008b, 0xf00c2, 0x9c0, 0x9c1, 0.748, 0xf00c0, 0.748, 0xf00c1, 0.748, 0x981, 0.748), // ল্গ
+        0x29b29a6000 => (0xf008c, 0xf00cb, 0x9c0, 0x9c1, 1.032, 0x9c2, 1.032, 0x9c3, 1.032, 0x981, 0.896), // ল্দ
+        0x29b29aa000 => (0xf008d, 0xf00c2, 0x9c0, 0xf00bf, 0.748, 0xf00c0, 0.748, 0xf00c1, 0.748, 0x981, 0.748), // ল্প
+        0x29b29af000 => (0xf008e, 0xf00c2, 0x9c0, 0x9c1, 0.731, 0x9c2, 0.731, 0x9c3, 0.731, 0x981, 0.731), // ল্য
+        0x29b29b0000 => (0xf008f, 0xf00c2, 0x9c0, 0xf00c4, 0.724, 0xf00c5, 0.724, 0xf00c6, 0.724, 0x981, 0.724), // ল্র
+        0x29b29b2000 => (0xf0090, 0xf00c2, 0x9c0, 0xf00bf, 0.731, 0xf00c0, 0.731, 0xf00c1, 0.731, 0x981, 0.731), // ল্ল
+        0x19b6000000 => (0x9b6, 0x9bf, 0x9c0, 0x9c1, 0.677, 0x9c2, 0.677, 0x9c3, 0.677, 0x981, 0.616), // শ
+        0x29b699a000 => (0xf0091, 0xf00cb, 0x9c0, 0xf00c9, 0.895, 0xf00ca, 0.895, 0x9c3, 0.895, 0x981, 0.838), // শ্চ
+        0x29b699b000 => (0xf0092, 0xf00c3, 0x9c0, 0xf00c7, 1.005, 0xf00c8, 1.005, 0x9c3, 1.005, 0x981, 0.927), // শ্ছ
+        0x29b69ac000 => (0xf0093, 0x9bf, 0x9c0, 0xf00bf, 0.682, 0xf00c0, 0.682, 0xf00c1, 0.682, 0x981, 0.621), // শ্ব
+        0x29b69af000 => (0xf0094, 0x9bf, 0x9c0, 0x9c1, 0.932, 0x9c2, 0.677, 0x9c3, 0.677, 0x981, 0.616), // শ্য
+        0x29b69b0000 => (0xf0095, 0x9bf, 0x9c0, 0x9c1, 0.692, 0x9c2, 0.692, 0xf00c1, 0.692, 0x981, 0.631), // শ্র
+        0x29b69b2000 => (0xf0096, 0x9bf, 0x9c0, 0x9c1, 0.677, 0x9c2, 0.677, 0x9c3, 0.677, 0x981, 0.616), // শ্ল
+        0x19b7000000 => (0x9b7, 0x9bf, 0x9c0, 0x9c1, 0.633, 0x9c2, 0.633, 0x9c3, 0.633, 0x981, 0.633), // ষ
+        0x29b799f000 => (0xf0097, 0x9bf, 0x9c0, 0x9c1, 0.507, 0x9c2, 0.507, 0x9c3, 0.507, 0xf00cf, 0.565), // ষ্ট
+        0x39b799f9b0 => (0xf0098, 0x9bf, 0xf00d0, 0xf00cc, 1.066, 0xf00cd, 1.066, 0xf00ce, 1.066, 0xf00cf, 0.641), // ষ্ট্র
+        0x29b79a0000 => (0xf0099, 0xf00c2, 0xf00d1, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.704), // ষ্ঠ
+        0x29b79a3000 => (0xf009a, 0xf00c2, 0x9c0, 0x9c1, 0.633, 0x9c2, 0.633, 0x9c3, 0.633, 0x981, 0.633), // ষ্ণ
+        0x29b79aa000 => (0xf009b, 0xf00c3, 0x9c0, 0x9c1, 1.075, 0x9c2, 1.075, 0x9c3, 1.075, 0x981, 1.014), // ষ্প
+        0x29b79ae000 => (0xf009c, 0xf00c2, 0x9c0, 0x9c1, 0.801, 0x9c2, 0.801, 0x9c3, 0.801, 0x981, 0.801), // ষ্ম
+        0x29b79af000 => (0xf009d, 0x9bf, 0x9c0, 0x9c1, 0.633, 0x9c2, 0.633, 0x9c3, 0.633, 0x981, 0.633), // ষ্য
+        0x29b79b0000 => (0xf009e, 0x9bf, 0x9c0, 0xf00c4, 0.694, 0xf00c5, 0.694, 0xf00c6, 0.694, 0x981, 0.694), // ষ্র
+        0x19b8000000 => (0x9b8, 0x9bf, 0x9c0, 0x9c1, 0.682, 0x9c2, 0.682, 0x9c3, 0.682, 0x981, 0.682), // স
+        0x29b8995000 => (0xf009f, 0xf00c2, 0x9c0, 0xf00bf, 0.641, 0xf00c0, 0.641, 0xf00c1, 0.641, 0x981, 0.641), // স্ক
+        0x39b89959b0 => (0xf00a0, 0xf00c2, 0x9c0, 0xf00c4, 0.71, 0xf00c5, 0.71, 0xf00c6, 0.71, 0x981, 0.71), // স্ক্র
+        0x29b89a4000 => (0xf00a1, 0xf00c2, 0x9c0, 0x9c1, 0.728, 0xf00c5, 0.646, 0xf00c6, 0.646, 0x981, 0.637), // স্ত
+        0x39b89a49af => (0xf00a2, 0xf00c2, 0x9c0, 0x9c1, 0.983, 0xf00c5, 0.646, 0xf00c6, 0.646, 0x981, 0.637), // স্ত্য
+        0x39b89a49b0 => (0xf00a3, 0xf00c2, 0x9c0, 0xf00c4, 0.728, 0xf00c5, 0.728, 0xf00c6, 0.728, 0x981, 0.632), // স্ত্র
+        0x29b89a5000 => (0xf00a4, 0xf00c2, 0x9c0, 0xf00bf, 0.61, 0xf00c0, 0.61, 0xf00c1, 0.61, 0x981, 0.632), // স্থ
+        0x39b89a59af => (0xf00a5, 0xf00c2, 0x9c0, 0xf00bf, 0.61, 0xf00c0, 0.61, 0xf00c1, 0.61, 0x981, 0.632), // স্থ্য
+        0x29b89a8000 => (0xf00a6, 0xf00c2, 0x9c0, 0x9c1, 0.709, 0x9c2, 0.709, 0x9c3, 0.709, 0x981, 0.632), // স্ন
+        0x29b89aa000 => (0xf00a7, 0xf00d2, 0x9c0, 0x9c1, 1.258, 0x9c2, 1.258, 0x9c3, 1.258, 0x981, 1.197), // স্প
+        0x39b89aa9b0 => (0xf00a8, 0xf00d2, 0x9c0, 0xf00bf, 1.258, 0xf00c0, 1.258, 0xf00c1, 1.258, 0x981, 1.197), // স্প্র
+        0x29b89ab000 => (0xf00a9, 0xf00c3, 0x9c0, 0xf00bf, 0.98, 0xf00c0, 0.98, 0xf00c1, 0.98, 0x981, 0.98), // স্ফ
+        0x29b89ac000 => (0xf00aa, 0xf00c2, 0x9c0, 0x9c1, 0.72, 0x9c2, 0.72, 0x9c3, 0.72, 0x981, 0.632), // স্ব
+        0x39b89ac9af => (0xf00ab, 0xf00c2, 0x9c0, 0x9c1, 0.975, 0x9c2, 0.975, 0x9c3, 0.975, 0x981, 0.632), // স্ব্য
+        0x29b89ae000 => (0xf00ac, 0xf00cb, 0x9c0, 0x9c1, 0.979, 0x9c2, 0.979, 0x9c3, 0.979, 0x981, 0.979), // স্ম
+        0x29b89af000 => (0xf00ad, 0x9bf, 0x9c0, 0x9c1, 0.682, 0x9c2, 0.682, 0x9c3, 0.682, 0x981, 0.682), // স্য
+        0x29b89b0000 => (0xf00ae, 0xf00c2, 0x9c0, 0x9c1, 0.717, 0x9c2, 0.717, 0xf00c1, 0.709, 0x981, 0.709), // স্র
+        0x29b89b8000 => (0xf00af, 0xf00d2, 0x9c0, 0x9c1, 1.363, 0x9c2, 1.363, 0x9c3, 1.363, 0x981, 1.363), // স্স
+        0x19b9000000 => (0x9b9, 0x9bf, 0x9c0, 0x9c1, 0.53, 0xf00ca, 0.44, 0x9c3, 0.53, 0x981, 0.405), // হ
+        0x29b99a3000 => (0xf00b0, 0x9bf, 0x9c0, 0xf00cc, 0.542, 0xf00cd, 0.542, 0xf00ce, 0.542, 0x981, 0.464), // হ্ণ
+        0x29b99a8000 => (0xf00b1, 0x9bf, 0x9c0, 0xf00c9, 0.44, 0xf00ca, 0.44, 0x9c3, 0.44, 0x981, 0.405), // হ্ন
+        0x29b99ac000 => (0xf00b2, 0xf00cb, 0x9c0, 0x9c1, 0.932, 0x9c2, 0.932, 0x9c3, 0.932, 0x981, 0.932), // হ্ব
+        0x29b99ae000 => (0xf00b3, 0xf00c2, 0x9c0, 0x9c1, 0.709, 0x9c2, 0.709, 0x9c3, 0.709, 0x981, 0.709), // হ্ম
+        0x29b99af000 => (0xf00b4, 0x9bf, 0x9c0, 0x9c1, 0.785, 0xf00ca, 0.44, 0x9c3, 0.785, 0x981, 0.405), // হ্য
+        0x29b99b0000 => (0xf00b5, 0x9bf, 0x9c0, 0xf00cc, 0.611, 0xf00cd, 0.611, 0xf00ce, 0.611, 0x981, 0.513), // হ্র
+        0x29b99b2000 => (0xf00b6, 0x9bf, 0x9c0, 0xf00cc, 0.582, 0xf00cd, 0.582, 0xf00ce, 0.582, 0x981, 0.498), // হ্ল
+        0x19dc000000 => (0x9dc, 0x9bf, 0x9c0, 0x9c1, 0.712, 0x9c2, 0.712, 0x9c3, 0.712, 0x981, 0.538), // ড়
+        0x29dc9af000 => (0xf00b7, 0x9bf, 0x9c0, 0xf00c7, 0.606, 0xf00c8, 0.606, 0x9c3, 0.606, 0x981, 0.538), // ড়্য
+        0x29dc9b0000 => (0xf00b8, 0x9bf, 0x9c0, 0xf00bf, 0.695, 0xf00c0, 0.695, 0xf00c1, 0.695, 0x981, 0.513), // ড়্র
+        0x19dd000000 => (0x9dd, 0x9bf, 0x9c0, 0x9c1, 0.567, 0x9c2, 0.567, 0x9c3, 0.567, 0x981, 0.427), // ঢ়
+        0x29dd9af000 => (0xf00b9, 0x9bf, 0x9c0, 0xf00c9, 0.484, 0xf00ca, 0.484, 0x9c3, 0.484, 0x981, 0.427), // ঢ়্য
+        0x29dd9b0000 => (0xf00ba, 0x9bf, 0x9c0, 0xf00bf, 0.676, 0xf00c0, 0.676, 0xf00c1, 0.676, 0x981, 0.53), // ঢ়্র
+        0x19df000000 => (0x9df, 0x9bf, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.626), // য়
+        0x29df9af000 => (0xf00bb, 0x9bf, 0x9c0, 0x9c1, 0.626, 0x9c2, 0.626, 0x9c3, 0.626, 0x981, 0.626), // য়্য
+        0x29df9b0000 => (0xf00bc, 0xf00c2, 0x9c0, 0xf00cc, 0.687, 0xf00cd, 0.687, 0xf00ce, 0.687, 0x981, 0.687), // য়্র
+        _ => return None,
+    };
+    Some(PngBnLig { glyph: glyph, i: i, ii: ii, u: u, u_abs: u_abs, uu: uu, uu_abs: uu_abs, ri: ri, ri_abs: ri_abs, candra: candra, candra_abs: candra_abs })
+}
+
+/// Whole cluster+matra single glyphs (টি, হু, ন্তু, ষ্টি, গুরু-style রু...).
+fn png_bn_special(cons: &Vec<u32>, matra: u32) -> Option<u32> {
+    match (png_bn_key(cons), matra) {
+        (0x1997000000, 0x9c1) => Some(0xf00d3), // গু
+        (0x29979b0000, 0x9c1) => Some(0xf00d4), // গ্রু
+        (0x29979b0000, 0x9c2) => Some(0xf00d5), // গ্রূ
+        (0x199f000000, 0x9bf) => Some(0xf00d6), // টি
+        (0x199f000000, 0x9c0) => Some(0xf00d7), // টী
+        (0x299f9af000, 0x9bf) => Some(0xf00d8), // ট্যি
+        (0x299f9b0000, 0x9bf) => Some(0xf00d9), // ট্রি
+        (0x19a0000000, 0x9bf) => Some(0xf00da), // ঠি
+        (0x29a09af000, 0x9bf) => Some(0xf00db), // ঠ্যি
+        (0x29a49b0000, 0x9c1) => Some(0xf00dc), // ত্রু
+        (0x29a59b0000, 0x9c1) => Some(0xf00dd), // থ্রু
+        (0x29a59b0000, 0x9c2) => Some(0xf00de), // থ্রূ
+        (0x29a69b0000, 0x9c1) => Some(0xf00df), // দ্রু
+        (0x29a69b0000, 0x9c2) => Some(0xf00e0), // দ্রূ
+        (0x29a79b0000, 0x9c1) => Some(0xf00e1), // ধ্রু
+        (0x29a79b0000, 0x9c2) => Some(0xf00e2), // ধ্রূ
+        (0x29a89a4000, 0x9c1) => Some(0xf00e3), // ন্তু
+        (0x29ac9b0000, 0x9c1) => Some(0xf00e4), // ব্রু
+        (0x29ad9b0000, 0x9c1) => Some(0xf00e5), // ভ্রু
+        (0x29ad9b0000, 0x9c2) => Some(0xf00e6), // ভ্রূ
+        (0x19b0000000, 0x9c1) => Some(0xf00e7), // রু
+        (0x19b0000000, 0x9c2) => Some(0xf00e8), // রূ
+        (0x29b099f000, 0x9bf) => Some(0xf00e9), // র্টি
+        (0x29b09a0000, 0x9bf) => Some(0xf00ea), // র্ঠি
+        (0x29b2997000, 0x9c1) => Some(0xf00eb), // ল্গু
+        (0x19b6000000, 0x9c1) => Some(0xf00ec), // শু
+        (0x29b69b0000, 0x9c1) => Some(0xf00ed), // শ্রু
+        (0x29b69b0000, 0x9c2) => Some(0xf00ee), // শ্রূ
+        (0x29b799f000, 0x9bf) => Some(0xf00ef), // ষ্টি
+        (0x29b799f000, 0x9c0) => Some(0xf00f0), // ষ্টী
+        (0x29b89a4000, 0x9c1) => Some(0xf00f1), // স্তু
+        (0x29b89b0000, 0x9c1) => Some(0xf00f2), // স্রু
+        (0x29b89b0000, 0x9c2) => Some(0xf00f3), // স্রূ
+        (0x19b9000000, 0x9c1) => Some(0xf00f4), // হু
+        (0x19b9000000, 0x9c3) => Some(0xf00f5), // হৃ
+        (0x19dc000000, 0x9c1) => Some(0xf00f6), // ড়ু
+        (0x19dc000000, 0x9c2) => Some(0xf00f7), // ড়ূ
+        (0x19dc000000, 0x9c3) => Some(0xf00f8), // ড়ৃ
+        (0x19dd000000, 0x9c1) => Some(0xf00f9), // ঢ়ু
+        (0x19dd000000, 0x9c2) => Some(0xf00fa), // ঢ়ূ
+        (0x19dd000000, 0x9c3) => Some(0xf00fb), // ঢ়ৃ
+        _ => None,
+    }
+}
+
+const PNG_BN_E_INI: u32 = 0xf00bd; // ে initial form
+const PNG_BN_AI_INI: u32 = 0xf00be; // ৈ initial form
+
 /// Shape text into positioned glyph units: Bengali clusters with
 /// conjunct/reph/phala composition and pre-base matra reordering,
 /// emoji modifiers skipped, everything else one unit per char.
@@ -23988,6 +24303,7 @@ fn png_shape_units(
     let chars: Vec<char> = text.chars().collect();
     let mut out: Vec<PngUnit> = Vec::new();
     let mut i = 0usize;
+    let mut prev_nonspace = false;
     while i < chars.len() {
         let cp = chars[i] as u32;
         // Skip variation selectors, ZWJ/ZWNJ and skin-tone modifiers:
@@ -24000,54 +24316,152 @@ fn png_shape_units(
         }
         if png_bn_is_consonant(cp) {
             // Collect the cluster: cons (virama cons)* + vowel signs.
-            let mut cons: Vec<u32> = vec![cp];
-            let mut j = i + 1;
-            let mut trailing_virama = false;
-            while j + 1 < chars.len()
-                && chars[j] as u32 == 0x9cd
-                && png_bn_is_consonant(chars[j + 1] as u32)
-            {
-                cons.push(chars[j + 1] as u32);
-                j += 2;
+            // Nukta consonants ড়/ঢ়/য় merge into their single codepoints.
+            let mut cons: Vec<u32> = Vec::new();
+            let mut j = i;
+            loop {
+                let mut ccp = chars[j] as u32;
+                j += 1;
+                if j < chars.len() && chars[j] as u32 == 0x9bc {
+                    let merged = match ccp {
+                        0x9a1 => 0x9dc,
+                        0x9a2 => 0x9dd,
+                        0x9af => 0x9df,
+                        _ => 0,
+                    };
+                    if merged != 0 {
+                        ccp = merged;
+                        j += 1;
+                    }
+                }
+                cons.push(ccp);
+                if j + 1 < chars.len()
+                    && chars[j] as u32 == 0x9cd
+                    && png_bn_is_consonant(chars[j + 1] as u32)
+                {
+                    j += 1;
+                    continue;
+                }
+                break;
             }
+            let mut trailing_virama = false;
             if j < chars.len() && chars[j] as u32 == 0x9cd {
                 trailing_virama = true;
                 j += 1;
             }
-            let mut pre: Vec<u32> = Vec::new();
-            let mut post: Vec<u32> = Vec::new();
+            let mut marks: Vec<u32> = Vec::new();
             while j < chars.len() && png_is_combining(chars[j] as u32)
                 && chars[j] as u32 != 0x9cd
             {
-                match chars[j] as u32 {
-                    0x9bf | 0x9c7 | 0x9c8 => pre.push(chars[j] as u32),
-                    0x9cb => {
-                        pre.push(0x9c7);
-                        post.push(0x9be);
-                    }
-                    0x9cc => {
-                        pre.push(0x9c8);
-                        post.push(0x9be);
-                    }
-                    other => post.push(other),
-                }
+                marks.push(chars[j] as u32);
                 j += 1;
             }
-            for p in pre {
-                out.push((p, 0.0, 0.0, 1.0, 1.0, -1.0));
+            // Whole cluster+matra single glyphs (টি, হু, ন্তু, ষ্টি...).
+            let mut done = false;
+            if marks.len() == 1 && !trailing_virama {
+                if let Some(g) = png_bn_special(&cons, marks[0]) {
+                    out.push((g, 0.0, 0.0, 1.0, 1.0, -1.0));
+                    done = true;
+                }
             }
-            png_bn_emit_cons(&cons, blob, cache, &mut out);
-            if trailing_virama {
-                // Explicit halant after a dead consonant.
-                out.push((0x9cd, 0.0, 0.0, 1.0, 1.0, -1.0));
+            if !done {
+                match png_bn_ligature(&cons) {
+                    Some(lig) if !trailing_virama => {
+                        // Real ligature glyph + font-exact matra variants.
+                        let e_glyph = if prev_nonspace { 0x9c7 } else { PNG_BN_E_INI };
+                        let ai_glyph = if prev_nonspace { 0x9c8 } else { PNG_BN_AI_INI };
+                        let mut post: Vec<u32> = Vec::new();
+                        for mark in marks.iter() {
+                            match *mark {
+                                0x9bf => out.push((lig.i, 0.0, 0.0, 1.0, 1.0, -1.0)),
+                                0x9c7 => out.push((e_glyph, 0.0, 0.0, 1.0, 1.0, -1.0)),
+                                0x9c8 => out.push((ai_glyph, 0.0, 0.0, 1.0, 1.0, -1.0)),
+                                0x9cb => {
+                                    out.push((e_glyph, 0.0, 0.0, 1.0, 1.0, -1.0));
+                                    post.push(0x9be);
+                                }
+                                0x9cc => {
+                                    out.push((e_glyph, 0.0, 0.0, 1.0, 1.0, -1.0));
+                                    post.push(0x9d7);
+                                }
+                                other => post.push(other),
+                            }
+                        }
+                        out.push((lig.glyph, 0.0, 0.0, 1.0, 1.0, -1.0));
+                        let mut accum = png_glyph_cached(blob, cache, lig.glyph).0;
+                        for p in post {
+                            let (g, abs) = match p {
+                                0x9c0 => (lig.ii, -1.0),
+                                0x9c1 => (lig.u, lig.u_abs),
+                                0x9c2 => (lig.uu, lig.uu_abs),
+                                0x9c3 => (lig.ri, lig.ri_abs),
+                                0x981 => (lig.candra, lig.candra_abs),
+                                other => (other, -1.0),
+                            };
+                            let xoff = if abs >= 0.0 { abs - accum } else { 0.0 };
+                            out.push((g, xoff, 0.0, 1.0, 1.0, -1.0));
+                            accum += png_glyph_cached(blob, cache, g).0;
+                        }
+                    }
+                    _ => {
+                        // Fallback: stacked composition (rare clusters,
+                        // explicit halant). Below/above marks are centred
+                        // approximately under/over the composed cluster.
+                        let e_glyph = if prev_nonspace { 0x9c7 } else { PNG_BN_E_INI };
+                        let ai_glyph = if prev_nonspace { 0x9c8 } else { PNG_BN_AI_INI };
+                        let mut post: Vec<u32> = Vec::new();
+                        for mark in marks.iter() {
+                            match *mark {
+                                0x9bf => out.push((0x9bf, 0.0, 0.0, 1.0, 1.0, -1.0)),
+                                0x9c7 => out.push((e_glyph, 0.0, 0.0, 1.0, 1.0, -1.0)),
+                                0x9c8 => out.push((ai_glyph, 0.0, 0.0, 1.0, 1.0, -1.0)),
+                                0x9cb => {
+                                    out.push((e_glyph, 0.0, 0.0, 1.0, 1.0, -1.0));
+                                    post.push(0x9be);
+                                }
+                                0x9cc => {
+                                    out.push((e_glyph, 0.0, 0.0, 1.0, 1.0, -1.0));
+                                    post.push(0x9d7);
+                                }
+                                other => post.push(other),
+                            }
+                        }
+                        let start = out.len();
+                        png_bn_emit_cons(&cons, blob, cache, &mut out);
+                        if trailing_virama {
+                            // Explicit halant after a dead consonant.
+                            out.push((0x9cd, 0.0, 0.0, 1.0, 1.0, -1.0));
+                        }
+                        let mut accum = 0.0;
+                        let mut k = start;
+                        while k < out.len() {
+                            let u = out[k];
+                            accum += if u.5 >= 0.0 {
+                                u.5
+                            } else {
+                                png_glyph_cached(blob, cache, u.0).0
+                            };
+                            k += 1;
+                        }
+                        for p in post {
+                            let xoff = match p {
+                                0x9c1 | 0x9c2 | 0x9c3 | 0x981 => {
+                                    (accum - 0.22).max(0.30) - accum
+                                }
+                                _ => 0.0,
+                            };
+                            out.push((p, xoff, 0.0, 1.0, 1.0, -1.0));
+                            accum += png_glyph_cached(blob, cache, p).0;
+                        }
+                    }
+                }
             }
-            for p in post {
-                out.push((p, 0.0, 0.0, 1.0, 1.0, -1.0));
-            }
+            prev_nonspace = true;
             i = j;
             continue;
         }
         out.push((cp, 0.0, 0.0, 1.0, 1.0, -1.0));
+        prev_nonspace = cp != 0x20;
         i += 1;
     }
     out
@@ -25372,5 +25786,441 @@ const PNG_FONT: &str = concat!(
     "v6_2*3h*S$c(###>kQ<${tQs'R*cs'mO`D'mO`D'*)dm$sH>o&3b>>%=3^@%/>cT$/u&V%=wDJ#E/@P9v/@h#+_D:#t#Z<$;eH%$",
     "SsY<$MW9<$@fA<$,G&u(N')H)8HJG)t=nv)tA:<$YI1<${P,:#.s&i#-w+k$}@Oi#y{MQ#{RK.(a@b0)LuJr']{`t(,Fvv)V0y>%",
     "<4_Q#0PiU%D*:Y'v(;S$zOl_)[ez0)x_z0)Oh^c+BU3_)sB3S$MH8%$S8[S$zaD:#bE8%$O4VQ#ArT:#p-<v)QXZG)^%@1)'6P1)",
-    "/4###",
+    "%YIOPFbs-UN2zLLIS>'$-'t%#KJkY'iKIZ'8{tQEilHH*rrE04t5pM6S,8$.=iDT9IKe%#IE1##9DCv#U<L7McJ8B'AjEK)M-EE(",
+    ";',K+&/AH)j+IB',28C'JxZZT?i6<$S|mv)nte##{F#$#pO0U%='LK#CI+y6>%es&vq2ZTD/tu'qtvF'IP;]J4/5Q#S'$XS?RE,_",
+    "JGP5,(bNP92kIH)>x-@$}VsZ&BAS:-kn)l/UqHd61Io{++&)C&'%p-&|kp[(>siU%FMSr&*/%4)v%^-(ZNe)%$._?%,?:r'O}tl$",
+    "oXy]'*PH+'YtIa)[04S#h[<@%%6't(z,{U$GO1B&'atF)..Lw)Z6U@%N=a]'/GUW&g7h,'FcH=$_@RH)wB1nG;<%>EiX8k$6lBA&",
+    "N[7I*U:ig,?$_'%KjFD'50%P-=R(N#}2=C1$r)0(qtJ*%Tw{F#57]$#^y1##l31x#U<L7Mez:q'OXhD'7MZG))R(H#|CHz)=%<F(",
+    "[3IKMm+O](#x,c#W^S$#F<5{+u3j>;>*<r'$v]q&}|<c+bq9*&rBQ5,iT1g-b$h)#ld;]J4/5Q#S'$XS?RE,_JGP5,ro1?Gn%X[(",
+    "(lkT$BnCd+QI>2**SDX&<i?>$uqBA&u@(o%df-2*^3>j#x)7t(^9QB'0NdA&(DY+-U_Oz*'N1z+ze)G)%`2<#?WS9-<|DR#Hxb*&",
+    "Df,S:[xQ`*sO2$#-|M](@)a>$it=J*@7e@&Ga#S#K)7j#]GpV%0-Z/)l*,d+b7h2)_6#2W:N,*:#PBY'a;N-'S5_'%f2fv)/#gP-",
+    "'u0C')[1b@bHiT]HGP5,A-###*r/##x5|m$#W)s'I@wu)s}Jr'4i^k#,oq5,ICmX&=Wh[(aUKY&,DO`cy7$##;Hu@&M2R<$FDay*",
+    "H[<@%dRBr';MW>%i,Dd+4^Rx)EQ[A&KPF'$t#-^(nJkM#Cq#H5c*bz))45Q,:VJ+`w{C0T>h5<$FsZ},{/9%$xg0U%vpoj#-_bx*",
+    "W+U##sXP&#bNDd+iP;Y&:7j=$:ZtF)s^}^);ky+'+;e3+T+=(%PL/>$P1iH*wb'a*pMy+'C=5W&_iX'#-LD}#Q8G5L.Di(1Uq(t&",
+    "/(yt(=[(jEB2:f,V`u./#L7t(/UNk9E6C`(TB8a*N82m$;p0_#U0;A&S#%k#CGY'#VH4*HI`LOMp39##LZ$##}[P&#T7/2),$(V$",
+    "@4m@&v]w?%8KqV%NP&,'b,z+'u`Bf+T1j=$:ZtF)s^}^);ky+'+;e3+T+=(%PL/>$P1iH*wb'a*pMy+'C=5W&_iX'#5c+0UY#Nl#",
+    "G@8*/xd8VG.Di(1jsW>$=ZXn%hiPH*c1^q&4$NQ#M7)&#?n^'%T9{Z's1t$#^y@W&^`8F#;9{#-gNGY%.mV7,87$+#W5&k#']1M+",
+    "7od:[co<%$qfF,'4{;##5s%:##>Wa#[r?z#+*qH*0,Zn$0Ctd,9N|S$b*P+'VFz+&6V^@Sy7$##jhEv(x#Xt(UCR<$]^k},],DS#",
+    "7%o2*/K-E'C(xo&tNR<$Ty0#-D}g'$-%o2*GdOC'MZ$##jHB##b}OH#7KP<-NiZZ'X?;Y&^`8F#;9{#-gNGY%.mV7,87$+#W5&k#",
+    "']1M+7od:[co<%$qfF,'4{;##M0DF)^x,c#W^S$#eZ/t(u'Sc6{mjs(sWiC'.4LA%yoj1(f>Pa*xrKz6f*/g-%kbZ'8HP5,JJT/b",
+    "<|[*;/UN'$ujK.(Ts@a*/74v)=3`>%'%q&$MZbf,tU^p&zzND(0)<w)]_rC&K==|*MhPC'Z}[1*YNeo0?%tW07Ij_#.',3*J$T;,",
+    "Fq_</;DZZ&n0+_)a[&,'{nyC'g-MD`o39##PT@s(N]*<#8ix@#H.7o%F/vv)yk{m%[}#Y&IV?&$-V$*#U:n.'SD%##n,bF#9^%/4",
+    "l,Tu)U0;A&;|DX%`Z.?%_KtS$,?f-(INj0)?Zi+'(ydT#HnJG(it:},i562*4+<e+*n.a#?dSK+O0Oy+L^|LY#_>D(-|=O-;>yD(",
+    "C2qy+?)%k#3`Z:-JXN'$Hye8-6BQg-P&*%#|';W0U`cc6bm)q0tbT.(-sB<#A_^p&(1qt(]^8F#8bf7-Y(###^Z/g,s;N-'>N*<#",
+    ".EoJ*GW};#|q]v)bvnu).+.V.4Cbb)ERY`*BZC)%oo|e+z}v3*#H@V$t6sB&1ewJ*FLD%#Yyq'#[fX'#?%Us(fu,c#W^S$#eZ/t(",
+    "R-;x@gE;r'$v]q&}|<c+''J*&9`s?16,Ag-`YQZ'8HP5,&kfUR(r?3UA%A&#&}OV%,BNq$Fe1Z&H;y[(k2ud,3=No&5ZNp&#JEk#",
+    "#@>j#xTCzM(Ilx)'>nv)%@AB'>+=>/)OBY'u<w'%:$P>$.QFu(ZN9H)AHTY&pcuq&x_Ps($:FO-CB]4*vR,d+^3c`*Nw,3*u95:*",
+    "YNeo0?%tW0+bH2^{{H1Vn39##0a$##{J@&#kVkg+oT0;.'3v)%ujK.(<r`[(-;X'#%Vz,TB4YA=c{U8-:8=3*FR'O#0S=D(VyEW%",
+    "}D#_)|Git(Wu,c#W^S$#F<5{+u'Sc6{mjs(6iyC'.4LA%V_Y1(f>Pa*/WcU;7Jcf,8HP5,N,{I#-jqa#N#-k$b(PC'?|./4u@ND(",
+    "M]=@%IPF'$5@@i#Nf,X%myx[(J<Qg-P&*%#|)J#-=OG*1z5lE2j4%E(7Sr=$dj2Y&[U%##'^:##|vi'#|>v-Uk(vA/8wl4+}6:%#",
+    "|.bF#vm]S#$1Ha**%k`*;M&H#|},B2`Odw)Mba6+Yy^'%=dnp&#0hz+fZ7G#uM%c*yr4.'*#Cj.E:)n,XAM(%VL/>$.DIm%S#<A%",
+    "a}`[(/xy['X?;Y&{GP5,9+###a{)<$({pt(<caH*A>EE(Ak/Y1E,&c*ssYZ'kYpb*oJZ:.:Ay&$2s&o%X,*T$vXr_#Bo,p&rc7>$",
+    "fky|NX3wC3>:o@%)@_P,HvfURww[5@A8Rx*WU2`)V-q[(hFm;#f{FD'f1bs(&(^:#2yWN,D}g'$po^2*/(yt(+8$##96;##A,z'#",
+    "6_XC'sWMk#:SH+&gm?(#=X|m$Yc{G)QWX7+McgJ*0a0S/SKuQ.wVwm0F.Lp1k>DF(8;-l$4<FEJS22U%m<{/)sm$(%M4eK#n#-B2",
+    "-C6Y25_ZG)fx}F(O0%v(S?**&BOT5)k;R5+Nmj5,)wQZ'p&X>$M:Gt(VvMP-d;#l$CtQ%#ON+,2U[2`)yHI+&`Sz0)j&f^)a,$X&",
+    "s(-k#8LTv){B|L,ph3Y%B9H+'d3x8,7aXV$6hwj#&#OD'2vxI*L[rN##tS;#<;mK+Evl)%fS<-(0a_yco39##PT@s(N]*<#NI#*$",
+    "$45q%F/vv)yk{m%[}#Y&IV?&$-V$*#SfkZ&p>%##^,^J#]r<57-C6Y25_ZG)fx}F(O0%v(S?**&BOT5)k;R5+Nmj5,)wQZ'p&X>$",
+    "M:Gt(VvMP-d;#l$CtQ%#ON+,2U[2`)yHI+&`Sz0)j&f^)a,$X&s(-k#8LTv){B|L,Ag7V$B%-c+h3x8,#cuX&L<z=$4-Z%#0H@&#",
+    "&}OV%kZfr$*j%W%6/.](Z=#4+=I^u)+3>p&U#%k#lSy>$pM$H5{6HvK5%<@&(GPg,q8mS$5Yoj#EU/G#Djl3+Ku,c#Q}KL#dIyU%",
+    ">zjf,6xSY'eqkT$]Yho%0dQs'XSlQ.B|Rw*vlHn%KrNJ)VYat(}ldF)?+S<#CBzF#wGP5,L]Nq`R&,##?c&##.{U^(2JAsFcZwW%",
+    "JHVb+%/iV%x|Q%#7Jd15#<;A&d5?P#KI/6,[M}3+zB0V$b'g?%W(G%/-FMR#R1Z%Q&,8%$Frk]?Pwr*&Pg`D'_ynk#6}r*&@$}d,",
+    "lvk$/rg*kDx/Oy+<*###$,jl/FvW7-LU6,'&DMk#]i9B&ud|Q.>gMt3V}t77[L<=:OLxm/.P^3+)fQZ'YZLl#tmwz+E8Np%B+qt(",
+    "*:fk$UxGO#b'^h.uC.>%v+(>$g+AEJ]E2e,`5tT$|%lA&nlBx*%R{U#>v>DFBJgW%JHVb+%/iV%x|Q%#7Jd15#<;A&/E{E#MAXs(",
+    "Cr,c#r2]L#pU-](mzbv4q#','{Y^k#gomq&ahJ},wX8#.W/0C'`;d<#Wrh'#jFRU;KI/6,hInX&nB0V$WB-E'5itL,p_|$#P]SON",
+    "o39##PT@s(N]*<#8ix@#H.7o%F/vv)yk{m%[}#Y&IV?&$-V$*#SfkZ&p>%##r,cE#.}lP.bU8U,+vyn%3F;|,t2yD(bn#K+hOEk#",
+    ")Tph,y,w($Z,h,'0vKN8^dp1*NPh&,Z+*x*rhCl$'$c%#Mzk,#zDSf#%:'{WsVDE(drFp%%Vdl$/eyH*85QM,0TNsI&Vbo%lEWV%",
+    ";lI5+5)NW&85CT#mi&]'H%Xt?f2H4M8O6i#3IQR*M(1=$nuB<#f7R/0#GQr_v/Oy+Lj9Y'e([`@42(a*Xfs=#$#SL+*2Hr2i1rD'",
+    "y6]i8x.B&$58Aq2+490)`Z]X&MK,@%^<2r'+gKA%B+qt(>,jU%UhP^)gWwW&7V|$#EpAW1UEoR#yXu}#b7Oy+eJ8H)sVaH*9+>Q.",
+    "sWiC'04LA%V_Y1(G.@a*Ll9K65<$.(bEg)#AP?GK&g3Q#O1d]?*}s/(e-F(<DHP5,--###m]7##/_?o%;#_E'[67$.}-0t(wV=F'",
+    "Y-BN*LEJ<,I8C&#Rjj+&>NfR#JrF,'&naf-^8^l#F){}-S6V?%3ha,%|H`o%bMcj/$WR[%t|V@$3X$X%-*`,'%7X[(&>?V%DyYL,",
+    "qWiC'ZbRm$jI=EJ]E2e,t'1Z'+&lA&p@EK+AH&@#og}d#%E_K#=1oJ+IfVJ*Q_3B-^Qqd(_|<3*k;md,Ap+)%%3M{+4G}F)v@KA&",
+    "jaV'$lv^=/-L2:#9JuK$=$.+G:z`C'AC:m$3.)+%)59D%#in{+H+.%/tIzS/V8%2*:Q#:.Wfok#}>ef)Vj`t(),^k$=/MR#9H;4*",
+    "OdQm%`]Ys(4}Zr']Lf@%oJE($<M.2)(?Sx)9w2=F*>@0).x`b*s&%8-#`v(%'3M{+6NgD(V]_D(t^'>$hP@+&+nlw*Wm9s'zd]K+",
+    "DP)%#]HS_)EW`,'5*E;#`xFP#L]#v#G=bs(%dIC&ojxI*Rbn{,|}eK+9Abt'^IN?-I^I8)FV?b*sot9.%v+)%^Yjs'NU[r'83]q'",
+    "t)pj#+K@+&+(J5+dt2:#+#t$$?'HZ_kH`i#ppKL+/zQ+&U]fk#fWRr'?v4v)V`^{+{DKr'g17}N,?;'%]qr`*`e)s'OOJx),9m.(",
+    "Q;bN#evSF(>Zr#.t32B&rI;)%d;UW&eGDX&.a,c+1O)*&MY:)&c'7rI}f6i#|zY3+s%BZ&uE0g,Hs%S9;1oq<Ot]F(t<,l#I>^^(",
+    "|fZ/)BG{n$4}r*&u6`1*bXF](fn10(@0+##I>C###;dM#Mv$^(>YxL70h{%#,[P&#]1r[',]+9-LThmFBSc{,)Gur'I^*(/BU3T#",
+    "iRsY'X586,7DPV%2/Cr&D;$C2z/3%#M.)w#pPs-3me6=/w<nJ#39+[3h0I#-|}eK+9Abt'^IN?-I^I8)FV?b*sot9.%v+)%-I^{+",
+    "X'%v)tY=p&jaV'$U.=^([ucyW:JP5,%.###4X3Q#IA$q&1Ty?#Icz#.q9&%/d:MA%Bx7Q9jnH6,B6RZ&yJ?b*yLBx)}pPs(ItQ%#",
+    "x9Ya)rVK|,yrzs(ZI,q&ND3k[p39##2+>D(2c*<#u%[u$qQyC'VsrM,<ve>/[Y9*&fM1C%j-PV$nlM66vR9=#?h7O#HxmM#WE)M,",
+    "M|gJ*Q)>E'Ecph,+4Ge(*]?b*q?rf-%v+)%-I^{+u|$v)U0;A&MgV'$U.=^(jUuR[:JP5,'.###g;3Q#KA$q&lCi?#Qw935R:vP.",
+    "W@<n$]:hW%$S0F#afqy+n1[m$z)$)$?f=:#]8[Y&>PFm0R|@W&jV-E'y{#o11kT4+}%BZ&{J?b*wLBx)Z`@s(KtQ%#W)Ia)Gxp)1",
+    "LDzs(ZI,q&Zu}iE{H;i#FboWSKR.H#1?7O,0`Z1*YNeo0?%tW0dAqO#0mxG3R)^v@}2=C1$r)0(qtJ*%(DBs/)|:Y':(###[#.zJ",
+    "R0I@1R-p](Bq*<#U,>p%R})XSxZEE'MBE@%]NK/'u9x?$ZQyC'smrM,}Ohm/[Y9*&G4Kr&/6cT$z9%-'SD%##/zHD[<A2KKI7B&#",
+    "aRM(%Ft$r$c7P['kT_7-7K`?$:3]q'fp3A%SYQn$vu7+'LW=o/HMK*%(DBs/)|:Y'](###9D8##3|`d,gVB=#/[Q%#Yyq'#|vi'#",
+    "?zd{,5(L}+n(3}JR0I@1$h+9-}4hH#ktROO{e5i#M.Pc#7G(C&rjwJ*JcT%#5Hh$/fIs0(MFUk#d(PC'|K2G)$$tr'SfVD(Z0:B&",
+    "a)LS#qQeX&]K}|CZ07o&GD613Cf}q'bZoz5E;LF(UdFz+%@Dk$D0TX&P/0I)rrK;#b%CY&1SF](=(A_#ibqn%a{`t(%kQx*3.2B&",
+    "rI;)%lpcY'aYBm$.n9U$Oo&V%MY:)&wfbJ6G6vF'|TK}+jx4CI8d<<#q>kM#^/hd#%NvR#o8W,'F:wK*0Kho&Wi,R#hejC&U<*x*",
+    "NR#r&oi+S#B>@['(k_#8HYj,&Q#t35jblA&1Um;#CUxV%)6r5,JedT#P*9Z'0(H+'1s(<-CWJY'wnL(%4.q>$H%XC'yQQm%#/_J*",
+    "6=S_)VN-2*O/B0(I.z&#9DHn%/=p,'?a&'$%kyn%9@_D(,gJr'C+rs(FW5p&Oajx*aA8_4i8]i.HTB:.$7MGK`JKr'g&+Y&m15^(",
+    "Rzh[(;PgQ#+]0H)D0Nc*'pdl$Of7O#`q5/4b7Mc#n`AB&tvlq'h&,)%MFUk#d(PC'1dlF)6Ftr'SfVD(Z0:B&a)LS#qQeX&]K}|C",
+    "}^>D(Er8M,hH2M,1$'J*'`2<#-<1;-L?]S#V6+e+is[9.OIWb+VU2$#x/00)(4{%#:<YH)*W|F)f%nk$%Qpy+a'y&$ujK.(XgO[(",
+    "hl::-`]4zL,BRD(gU:r'{U)%#Vb:a(:Tk/)ba'>$lFkG)>WF2)jz&V%KH+;#7z&t(^z,c#xnd$#cZ/t(R-;x@gE;r'$v]q&}|<c+",
+    "''J*&9`s?16,Ag-`YQZ'8HP5,i7&$Ez3u@EW4eb+g)B*&$p8f,Yb(0)KuW[(&UZT$ZrND'yEn(%:G)B&kNWI*wQND(Y5KA&A'ZE#",
+    "RkCd+R/CT#8X@&#BV(6+$Bd9.Q5a?$qlhN-Gs6p%G+)+%%#6p%A_l/VPA?o%l_MJ+>tBm$V(AU$Xm1e,MwYM+6Q_D(5$pj#|0+)%",
+    "/U4j-fBkw#Yiwj#X&|r'>b;q'A/3B&rI;)%lpcY'aYBm$.n9U$Oo&V%MY:)&.1|fY+.D&#<r=X%T'm/'}f#d+}-a[(n>Im%GkfE(",
+    "9`fk#[Gm;#Ko:A&dWb7-[U.H#bM.w5;+:m$Lq)M+_<*x*lx<v)C7`u('d`h,IVW]'m,%^({c%2*T@=X&)a7>$fTpz+&$pD(KN%?%",
+    "3wKK#PHP5,1p&i#5^:A&jm|H*IQX>$/Crf,.ee.'g'p}8(1`1**q{T$ai$##>K1##Io:'%o4q+'{[_b+?Tg-'rRdl$U'*G),Gni-",
+    "/Pf-(D6i&$oy1m$J`l*%DU-I#/Bxl0to,c#XAl)&gKY^$qN,3*,-U^)57T{,j{Zm$t]oj#O2UE(W4'(#r2]L#3|SK#vc3l$rVR*%",
+    "v]Ld+^KNb+2ctS$q%6j#g(r&$;kyn%IYiH*y>7I*g34F(6d2m$cHrU$]tP0)e}#4Xi`$##I}@x#b7Oy+([HH)e+h$/Chd}-0b:r'",
+    "$v]q&@2Mc+''J*&5F+>0NvW7-[8RZ'6HP5,49V8Oq-|QMQIC&#*=4X&s?ST#D7|*%:aC_)$<G</nj'#.|?@C'7)%k#Eq;;#h$KA&",
+    "['Kt'>k'V$HJjZ'ado^V(K&##YN7##:1[)&iKY^$4`<3*,-U^)57T{,/1lm$SL_j#1}DE(W4'(#r2]L#UZ5I#MUYn%W1UX%9n]d+",
+    "^KNb+FqS)%,zy5,bILl#GwDE(-QAB'$Z8C'HG4OZ*:RqGD=iV$cAn3*PZ^8-`+(['`Es/)1ME8-<'###EyEF)+.];#WOxV%K>u.(",
+    "'Mxu(wH#;#{X(f,u00##+[v[#154},+/VJ+FMqt(H'io%HV`d,#a-W%A8AZ'ONhb+uZ4d+iX9M,Xbjs({B|r'4dNp%1^4q&Z_}WS",
+    "xZEE'MBE@%]NK/'u9x?$ZQyC'smrM,}Ohm/[Y9*&G4Kr&/6cT$z9%-'SD%##KM%I#xu$B2fWDP-;Znv)lLr+&9#y1*9`0V$UP3A%",
+    "^E1##UV%J#1Jsn$[DnR#%ZmX&7sl_)&yz=$@:7&$o}4{Ku/Oy+yTCc4KI.O-(_V{+x|a{,fein%WZP#.SV<Q.xY=p&=?5k#fC`h,",
+    "y,w($][jZ':RX&;KDQ`*:[2$#5,*M#tmO[(7vI*&t%J=#xvgp%IP:+%23Ht'Z6PO,8L}.(NX^:#3_y`#AtwJ#v+oJ+#QAH)3j,K*",
+    ")#Fc+a?h7,&F+4+YP<X&)z)m$W)9t'}*7o&/=b=$^{$'DHGP5,h0###kx0##=eaD(7e)Z&^7i'$12:G)SLbH*}Aqt(c|ho%_VyV$",
+    "4XVc*_E[M+rM+_V{i#NV@)%`59,l$#E;Xg,n0={+dB:y*lNSG(/N=($x7j0)zOde,aDwp&6Dy&$0eK.(oiZHcgTZwan39##N#1##",
+    "^uqD(vM?&$t$53*|GWt(d:TF)X@2G)Df<q&D?4l#>fT.'_O5i-6<@W;voMf7QnaN,GvsB&EH=($;Hz0)7AT3+2Z6u(L>hj#:,P['",
+    ".4ZZ>N'###Ig|#$b7Oy+([HH)e+h$/Chd}-0b:r'_eLq&B2Mc+dq9*&rBQ5,82<Y'3<$.(dEg)#1@+?GF,2:#gGYl;RkCd+8PdT#",
+    "L_vR#m'W,':rb`*1%P?$DHbs(S|gp%CCi>$tQ)J6wCl<#ype.'{0C:-2Q-);|-_O-'K`{+dpsB&+#@V$Unw](UM`1*R$)H)sTo?%",
+    "R'y&$Fc52*q%;G#1(dKcv/Oy+w'###{h*Y&{aob+SS{5+h-B+%y]?>$eD[<#/FtL#Mt/a#b7Oy+0(###6?)G)GxK;#/J62)7@lY'",
+    "d/YU%BB]S#}M|d,%LSm#f,UE(thaH*&mcG)afqI)m.r&#{*m.(wD$4Xi`$##I}@x#b7Oy+([HH)e+h$/Chd}-0b:r'$v]q&@2Mc+",
+    "''J*&5F+>0NvW7-[8RZ'6HP5,LlYI#oD{`#u#-k$`SMp&YF,[3u@ND(SLao%Y+})%djB<$JSH+&T).](*GBa*Jkt$#vT=P-g)pD(",
+    "KN%?%hZ2L#ZHP5,7+###D]1##z}7S$*b6,'8y@a*^H0V$lF.?$--*G)}:_c*x6X[((q{T$oKan%81T;#BFsM#LG+dT-9J/)at2=#",
+    "dz/##XAl)&gKY^$qN,3*,-U^)57T{,j{Zm$t]oj#O2UE(W4'(#r2]L#3|SK#vc3l$rVR*%v]Ld+b,|/)DOMk#g(r&$;kyn%IYiH*",
+    "Hf5+1D|/u'usF]'0fRY'T^iP.f(5E(9T>o&2)&j#0QuX&ar:4+}3L,1nlLv)^PF'$he}X&%w+;#HN#K#{@tN#751#.`&5|+Sq(N+",
+    "3j,X&R@@8*{lx7,oDc`*9p.,'GmB<#f9.%.:&3p0KDq&$;0)#-JE2<$fonp&zuas(.C.'$gO6,'eg?i#6t,v)'+8>$CQsT$nnR4+",
+    "79l9.kGDX&_8pc*'BDX&T-{n$P,,_(q:9n$6{.O,iuDG]uni]Tn39##0a$##{J@&#7n|*21Dnv)[`>o&uIFj#NH8+&J|?6,&q-{*",
+    ")8HD'=?5k#EWK)%CB#9-Sh_b+$B}o1NvBg)hE=v(Su,c#xnd$#(l?t(P-;x@gE;r'$v]q&}|<c+bq9*&;`s?10Gmd,7Jcf,8HP5,",
+    "0lcH#]fB_#&N*<$^$KA&^4$+2:Uay+7&F?%tRM($+@@i#0q<X%HjsY'Jo86,`7k/)XR-I#a_`-'w=u;#&%%p&6+rs(`#=@%hz_N-",
+    "]4VW%>bjZ'6n]^)`=&](`kv(%Qx+l#d#x+0*RD%#Yyq'#|vi'#XtaJ#Q3@h#b7Oy+P+###zsUd#SS^v(qG2R.FZ.O-U;}L+3x'v&",
+    "YO:*&yW6d)2GR5+.&q1*t/wW&`K};#+w,p&hKVp&fNDY&b=w?%v.%E(N6tw*{]kT$qZh>%s@mA&3;g](5L}j.;:K/),lkT$XG`t(",
+    "{7;<#:X2:#*#Pc#z?lA&bUHg,vU^p&Yqa#..n+w)@erC&ENdG(M7TOOl$3)&{c$##0a$##{J@&#o8K@/4>_X%BQ|+%C`:/(jbV2*",
+    ".Vm<#2R9Z'kM]S#:8rB'E(2B&}p;Y&4Z+.(;b}_)+(at?>D@%$tr,c#rcue#r8ni-v(UJ#}J%K*?-b{,zDjy*KLhz+EP]z5MN{M,",
+    "vB$|+v=/,'w^M4)P^=c+Hic/)1sO&$x:w?%'x4E(`?fk$sQ7N,w&DS#x2V-'/;<>0kGDX&D%i&$lRGw<c&G=/.=rF#o^%/4Ofx&,",
+    "3^OI*-X%v(1:6i,?Bn`'8eb;.*n_b+hs2<#Q3aC'SsVo&('R<$kXv{+2_O&$GHz0)Ci+>0q{K.((nwj#N-6W%(><S#$V$d+$BpP#",
+    "N+###A,B##|vi'#rmhL,QTv%/?>nv)O=*T$.z'C'w`=p&/RNj#%{BY&hGF](z0u@&99^:#d_.P#,LYg#b7Oy+H+###`IeL#p:tL,",
+    "razy*beOz*hs1Z'k}E3)igOb*}^1k/ve9*&;SQn$d?pI*G|1m%Nh{T$}2d<$=,O]'|5S4+5$^^)@Ow2*$uYC%P]Fu(el/t(%v,c#",
+    "W^S$#eZ/t(R-;x@gE;r'$v]q&}|<c+''J*&9`s?16,Ag-`YQZ'8HP5,@OPJ#lmzg#b7Oy+L+###[fjO#-SJ$#UJ{<$3=&z+1Vc{,",
+    "U_Oz*'N1z+ze)G)%`2<#?WS9-<|DR#Hxb*&Df,S:[xQ`*sO2$#-|M](@)a>$it=J*@7e@&Ga#S#K)7j#]GpV%0-Z/)l*,d+b7h2)",
+    "HvCm^*L^_>p5p?$`c{G)#(wJ+TV(t'>&EF'rHYY0Z}[1*YNeo0?%tW07Ij_#N7<3*H$T;,&aN</9Uw^'WBy+'?#U-(eHOV%48u;#",
+    "w5h>%uIaC'iAH1){=BY'+Pe.(IT,eXo39##PT@s(N]*<#NI#*$$45q%F/vv)yk{m%[}#Y&IV?&$-V$*#SfkZ&p>%##x^8F#2.#[3",
+    "|,nQ,+vyn%5v=O-t2yD(`,qy+?)%k#3`Z:-JXN'$FIce,2>Le,.v)%#xl*W0)G[#-C]ph,?xnX&Q)wk###PC'jA7o&,>n:#$r.V%",
+    "gT-v(SxK;#)fU-'/;|e,h/v3+uGAU$o38t'.s?$.ilte,HYZ>#U[Q%#Yyq'#|vi'#Pn3M#$hrx#b7Oy+0+###oH4{5WPnq&P?@G2",
+    ")]qc*m|el#}^|S,m`Sm#dIB*%OxzY10's=$U`j.22@4M*ABzF#wGP5,X9xK#pctf#vqr*&*0n@&`IhW$jde$#HXP&#]1r[',]+9-",
+    "EXM:+^Blt'Jiob3.VH|NcN$##|/@##t1Fc#1B{E#W2sn-=XF?<[Iuw)8a^>^Pfhl0@SwF'zi'F4d8Ps(^r,c#U*QO#1B{E#W2sn-",
+    "v63]JjlHH*7(V04KxTI4zDu%#7]8N,av;N*?tMI#wGP5,X[5w5DcDw(=NeL*i|iJ#.8}M#-^_D(3$pj#=&8g,}6}##*nE2*/8w.&",
+    "^}o[2uql$#ph%##96;##'CiP#7^7y2#h=4*LlTl#q*RZ&t}`[(<[vR#q9lG(glLV0c%,|,MeKL+;=$|+?iT.(ZF`2)cO4d+4wo7-",
+    "?+?,'K/:m$^#]<#/W4Q#jbuWS?RE,_}fq#ELQRW:[cyo%a7i'#o/DY%LK#A&`Z|a'Kn@f6ifl$#-@7'#hIl+So39##PT@s(N]*<#",
+    "8ix@#FY4@%(asG)]q{m%=S|*&Y,c%#xU$*##<-3)hD%##nTx/Re;l;Z2qz>$+`}.?Ws|Y'LMpb3.VH|NDE&##U0;##/CkN#1B{E#",
+    "W2sn-;QBG)c,k(1;*^|,P0v-(,*^(%8D#H&g-s*&R).](gYm3+1iK@&%H+A&)#J=#LfRP#hlbeTEh/i#:u6o&]HtS$k)cU;jc+{K",
+    "v/Oy+k{/.J[07o&|41/2E/+$#<0<q'S_K34Mw}q'))[C&=<S<#9*{*&M+1=$QXr_##xC<,I_:Y'(R(H#zoEK)/yyt(GQ7b68t)^#",
+    "E>$R+/yyt(oJhG@o95rZcH/7BAtR<#k|k%#8k6>%z5$q&):il0v0Oy+k{/.J|.<q'S_K34Mw}q'))[C&=<S<#9*{*&OZ3l$zAS1*",
+    "D,{l/g_)%#7[@O*;e}WSxZEE'#UJr'Vpn-'m.3s%F/vv)ZAy>%YM|*&Y,c%#5id[$nlM66vR9=#z}2Q#ld(+22Z3d+2bUr$}RpV%",
+    "24>](*oc/)n>Im%CX;A&Yl{[%'jou()sHA0R2CZ&,'Hl/7+K`)BS^-(%R{*&5xR<#i|k%#:k6>%?F4q&':il0v0Oy+i`xV<7W;G'",
+    "vD8T.%F7b6R$XG#sy+H5%g%%.?GWz+5r'P+;RD.(V0O2)Ri$o04Cf^)YnsT$AK,@%[m[|,h,R<$$[W&$swR<$lla+&hsC.(v|a#.",
+    ")a<k$}*JT$2wev){1[m$;4^R#-n@+&5o'6,(>L5*DhB)&|q,R#?dkm$%j/YHIGP5,O+###c|8+'BfH=$@;NJ*VcIZ'kK.'$8J|G(",
+    "N1f;##&OP#f1LM#8FtL,`Ic(0/c4k,;MC`(>t7<.uKCe,^gLX&KAEk#fCqC''=Bm%F8n:#PA'N,>gV'$pdrZ'n_oD(W-TG(%lA<$",
+    "Jvg,'TojH)x-];#;so,'/I-2*EKNB24#_W&?$_'%7nP=$ApE?%[n7##7Ubh#C)yY1MVST#{-8t']R3_)oupV%$HRm$Z0?O,H$B$$",
+    "b7Oy+0WBA&iiPH*SzH/4sWiC'04LA%V_Y1(f>Pa*/WcU;7Jcf,8HP5,q1[:P83eF_n39##*-9+'crLF':@k%#}XP&#c,$X&N/CT#",
+    "q?**%er;9-sga[(rBNo&%-$w)?U8&#1k9=#%_*A&v08k$I}{w*j0Qn%{lX+&2()%$NQaH*/5sm%`/&'$Ko'['Yq$P-fbVo&XMB/(",
+    "]?hu(x-];#;so,'/I-2*EKNB24#_W&?$_'%Kj%p%|)t}CIGP5,o4]N#P9IOba)[:.o.?LUHGP5,v-###]F2##;W-u41+:7+e$JB&",
+    "L+(,%Bjk},wL:n#tPog6wv;N*hz6u'v5^F(QJ9m%.T#;#8A<(%Bo(Z'.?PI)A'jn%I|CS#O5$3*v4kE#g*yX2vFu=0{W}<#M@1##",
+    "|C=|#=RE,_}fq#Ek_8g,1;J7+e$JB&a8U`&isvk$)4PC'Gbp$/RPGD(vY=p&7)%k#nNJ:-V/'&$D5IZ'<d9{7Ejp1*0q/d'Kn@f6",
+    "ifl$#IoW$.GyVo&k0W>%Bj9T$4%[r'wI$A%/+)+%[@3<#Xs3Q#b`,^#?^8C&O8A&;H(###=*@##ImAF#zX9'8Kj`D'&VM.&oVfk$",
+    "bW?'#`af13g)`H#NoFh,0Q.3(@0:y1eI7-&<[ek$[][A&Z3fX&ZHQ5,p57V%f%dk]$|tp2X?RI(9UIs'.k|G#P/ec=OQ`o%Mg;$:",
+    "<Xp-'VmC;#az;@&Qq%?%E+5{+>bjZ'ob]^))Pe.(-&W'$=G(C&EVCT;D(###t99##|vi'#'EhL,W+L&/|okG)x#Uk$:Xt_)LeMv(",
+    "xAV?%?JnR#9jY*&tIf:#bW2Q#U`,^#?^8C&O8A&;H(###;E9##|vi'#MagL,l=eG(=o*s'jbsU.=#FE(8E_Q#qbOt(s9PC'pCB*%",
+    "I.@a*v|@N#`)'v=TS;`)>ge;#=24Q#+}JO#+mL@%=hH&;,(###lW@##|vi'#'EhL,YLht(hJQH)hwT@&Jqv2*0%;G(r+F?%I'{*&",
+    "n^>,'r7U&.lnGt(^'FD(*TS)%PFlr'aPPC'z.%k#z0+)%QtR4+Mcnc#|tKK#PmUkQDb<9-o?jD[<MFXRn39##0a$##{J@&#=Lcb*",
+    "6Qo-'TmC;#>vzm%w{9G)bM5{+eF}.(8n]^)Yn3.(K>S*%7s%p%=<j6CD(###jXyy#b7Oy+0WBA&iiPH*9+>Q.sWiC'04LA%V_Y1(",
+    "f>Pa*@QCe,_d/g-b$h)#;3YC>M5kj//_GN,|nT|+'PPY2Su*A&rY};#l@ke,eRN'$0aF,'N3gh.?d:Y'*Zd$#I|+F(IS2r'Sz;@&",
+    ".npi#cn8Z'_WrB'(baC'z^'>$n@}4*#Z1:.pnC/(B{}(DIGP5,1+###_x%:#96fJ#l(SN#Zpv{,Gz8y*#Pwv(57[e,kB^3*ZLU8-",
+    "VFt/)Kl,R#p:w?%QRFz+h,R<$>:7&$qwR<$|0+)%K^B4+-C,##`%ZG)Ui_r>ZSZ*&O@JY'VidS${aD@%Lc.c*pP:Z&YEHo$h*$q&",
+    "ti`]??dSK+S0Oy+s$50K><DX&X:}A%a%qt(TbzF#^C)<$v#+0(guJ<#4TdA&Ssvk#h?.*H]j4i#wx/?GmnL^)0Vd=#95v(ER4v5+",
+    "Y>t)&;>V'%uZvR#Pr^8,|>G2)%MPV$'3Gu'S0n4B?dSK+O0Oy+&eKgOz7$##+ZcMBc%o^(|]@=$K_yH*@Bsq1nH(n%x5dL#d+Mu1",
+    "25(V$ky1m$sS9U$1(aC''^ad,0G4(%pkr['_Cu;#*jPn%)N)=#':.*H}f6i#nRwWSA%tW07Ij_#PXYURViJSD&u&4*'Ii+'V8V'%",
+    "VJfR#qVqg,+TL4*+_PV$|L(C&%pD|+V*U%#h;/BHso0##wl/Q+fy,v)o9aD'4cs/)>3/V%Vw1$$b7Oy+([HH)e+h$/Chd}-0b:r'",
+    "_eLq&B2Mc+dq9*&rBQ5,82<Y'3<$.(dEg)#Qwu|C4d3Q#y>TD(RkCd+qPrF#XQ4K+x[Sl$?:4)$+pB<$F>[Y&Fx:4+gOC:.M@B*&",
+    "$:qG#uIlE#$/eY&)n2<#O8p>%7kPs(JLpc*MP#e+l`*e,e%Ya*&L2=#%&3)&{c$##<m3)&UpDJ#7Q'#6>6K*%<(9y)<dYU$=IXn%",
+    "Am4CIgF3Q#_hh_@l%V?%-'`,'%+];#n?=R:c)c5+P#3$*f%'V%[#b=$v9oD([g>z+KU3e+t;le,bGd9.6{xg-VRL;*YNeo0?%tW0",
+    "7Ij_#*1mn1>eG&$6<{L,_T-h-auW&$<kRA&Klp>%tA]K+&S--'s6`1*A4T.(x}#oGiM1##H)&}*x-uF)ZT3|,<Y}3+$i#;#No0_#",
+    "T4AG#+rR<#Wtby)GU::.oA']'*T=2*V(###fwH##|vi'#O5j{,`1hH#6;^(%@.jj8T69=$VGpV%*Z,3*)bBr'7t+;#Y<bZ'Zh[E#",
+    "cm|/(9#.j#fczB'm9.z+|f[:-=Ism%[Xr_#+QlA&|CiS/7,K/(`T7>$E)4y6Gb)=FiM7V.Gfw*2(O&]({Qn:#SEb_#5E(y#b7Oy+",
+    "a$Sd,P@vT#sc/o/cr4d+knk%#-gst%Gd-P,EYIB'm7WI*$5Y=$sc+S#P^a5,pT$X%r_{/)Lb$.'0}+Q[y|]P.13g04+}}q'#5cU.",
+    "lm|*&t=$##r.95$b7Oy+0WBA&{Mh$/Chd}-kP*r'aeLq&}|<c+bq9*&rBQ5,iT1g-b$h)#)8|:EwZ3:#i{(+22Z3d+Trfr$c$y&$",
+    "N@.](i.pb+n>Im%%H+A&Ohoj##kbn$vu7+'(+A<-,vE4(oX0I10HX2(EFV)#ATM|#?'HZ_KD[r&OQ]F(Qti[/%DRB&|XP$-j.D}8",
+    "N+Ya*$_QU$$}ho%.#js(<@I%$MNVb+#a7>$'3FJ*f<g:#;c4Q#22#XSA'HZ_}fq#E.(P):Gq(t'$]C*${UwP,y|<A$jFb[&pC>76",
+    "&PHH*diPN,9w}q'7NTeB/G1nRHGP5,xq`%QL1$]1*VwC2<LC=#A`4i#Go<w5|:L|,D2.G4+QL>0TT&*H*gHH*7(V04U;pM6S,8$.",
+    "=iDT9-Qe%#-K1##rDQh#9{()Fo*`IA^Iuw)F2>.U2i/##|ohZ2]Fw8-a:]K#%D:(02Rs0)8PT;#G'8%$}l$XSA%tW07Ij_#F1d_)",
+    "uhkg+@M`IA.V.b*,*T;,.'Hl/7Ow@-C+)N#zV>?$QXr_##xC<,I_:Y'(R(H#zoEK)/yyt(GQ7b68t)^#E>$R+/yyt(oJhG@w97pZ",
+    "8#uTQn39##0a$##{J@&#2^=o/2j[*%(DBs//|:Y'@(###j{-zJR0I@1}#z]']R-I#>}U)Ro39##Fx3@&w&2=#<KZD$,RyC'VsrM,",
+    "<ve>/[Y9*&G4Kr&r<-3)hD%##jJ=UNDE8LLI7B&#:r=X%oAXV$.1DX&>d[d,|b`?$:3]q'+&DA%9IAn$xI:Y'a1+l-stJ*%(DBs/",
+    "-|:Y'.*###75:##|vi'#hX)H#jeM|*;;?xLc@^<#QO2Q#M/kd(,33_)o_bZ'+RA/)TuD|+/f?T/;BwC1+`}&#E52##U,>c#?%tW0",
+    "/Iha#&-hl06N7&$qzV>%/rl<#,<)Z'e0i&$Jhtq'W4>E'_6]Y&>JN]({Kc/)+i0+&f;@EJ}M@`2_.LJ5<;C=#O%OP#2#0h#b7Oy+",
+    "N+###M<KM#r%,|,de()0r&%@-5;O>-mAR5+o}z5,)|bZ';;n@%;h?C'c{`t(4xMu)U0;A&U-PV$Qn>g-.SfR#84>](X553*f>q[(",
+    "mY5($_*f@%P]Fu(q_>](+v,c#W^S$#F<5{+u3j>;>*<r'$v]q&}|<c+bq9*&rBQ5,iT1g-b$h)#drR*=:<8%$/s,c#jcsg#C|lQ-",
+    "EW/G#T2(+&Rmm^)Aohp%4gKq')Br=$Qk=W%r(`q%1(bL,Gpyn%G81x*Ci/z+/r1x*7JZ=#?WS9-]1UR#kAn3*i1nn1M<@+'&`t$#",
+    "zXr#-{)u|CyS2Q#VHm>+2I`</aR>V-3M:'0/.xo&t1m##TB+w)uFH>$/CkZ&K;;_)h@Rr'%n7S/Uyy]Tv/Oy+F^||,a_-E(tlb{,",
+    "W+L&/?>nv)9yTk$8)r0)J5KG(zqXn%?JnR#SidY&/QjF#IC)H(U_1T$-1@+'Po|)&{K5?%-oDIL*6<i#%d?EJ.BK'0/.xo&t1m##",
+    "TB+w)uFH>$/CkZ&K;;_)h@Rr'%n7S/){XGae3S'/[8V-'-+h'$zL(C&b_4|+5uD%#Yyq'#|vi'#MagL,W1fJ#:Z|E#&_g-'Eh2<#",
+    "l2p>%5?4@&.az+&7tDJ#r@r}5y%;*%]8Iy)<dYU$^Yin%#]|?GDngf-F03)&#.S<#'9^@%#^5)&ge(>#]_y`#Vn4L#xqk*%&SM(%",
+    "eB-?%W)tr'NfJ`)D/g7-|ghV%`}LW&R[JT$yGP5,rHK3+>OB`)9V@a*byu3+y-ab*X{Ih)YNeo0?%tW0/Iha#8'+.(Bd<(%62{L,",
+    "+Ojn%1noj#Opk:-L-QU$_tP0)ej,H5W7J`*wJ}##1/2:-D|]S*IFGV%Um$k#WGyH*[ris(2dYg#Go&i#MZ@2)NOMk#&Dlr'SAEk#",
+    "zb/C'XN/eYVXB5+?SaU%[CXn%jD]F?r@|)&:X]9KZ6q>$lNP5,r*###c|8+'mw[A%uc<J#4X]3*u[$.'&E+9-ts|l-eB-?%W)tr'",
+    "NfJ`)D/g7-|ghV%`}LW&R[JT$XN/eYVXB5+?SaU%[CXn%jD]F?r@|)&6g0N#;t]^0fnF{*>kf>Ry)?hC5`dN-rZ<r&EB1m%{(YZ'",
+    "V?hu(E/MR#?YbZ'zj7i#l&7D'C4&##96;##hn`(#leiH*X,Pt(4R^.UDngf-F03)&=l,R#x=1I?r@|)&&4KM#6FtL,`Ic(0/c4k,",
+    "Sfbl.wi$o0uxh1*WnsT$9atl$la'N,u<KF)5{*A&ELA%##&8g,T:LS#]RsY'c6?,'UfI5+-Hx,'Ll|l$y%/O,c^7G#p*uP.|>qG#",
+    "_i(g+XZB$#F56o&p,mw)<La+'MdO,'=5DS#Nv$^(y]G'#O+&{#?%tW07Ij_#Z37+'R_E^(]#O'$:y[@&;_]k$f{${+0n&,'T<^-(",
+    "[+Z*&Ere-(4Y|?GDngf-F03)&#.S<#'9^@%#^5)&B*4Y%%s@N#Zn^E(n>|w*-1qz*0fO=;+v:<#|g8N#iD_c#b7Oy+k{/.Jz7$##",
+    "d[nG'Cm$E(UN>o&N#&j#>q>V%Tfrn%VVit(%E5k#QQO1)'nG6,EV-E'h9m|,YI,K*OCB*%lVr_#0|Rd,c$3/(sM>=.B{aI)Su,c#",
+    "W^S$#eZ/t(u'Sc6{mjs(sWiC'.4LA%X_Y1(h>Pa*xrKz6f*/g-%kbZ'8HP5,.JOzMNBrB^64g}-3U<r&)H1m%e%DX&2qeF(UxK;#",
+    "^P@+&/A;_)jpTE(=+V`5pf?=[v/Oy+T[IG)t8_u)T.iDUo},k$CYMp&`zrR/*UHH*SU$E(bkZ$#Al=:#J^%W%(@q+'.<@g-M@B*&",
+    "m_@K&;h9M#bX>j#S_1T$hfG+'k8oW&Z<l,#34lw*D'G2LkivY;%^#_)2^g](bYRY'NTr)/1y7S/1^zB'ELZT$*aTv)yJM@%nP@+&",
+    "/A;_)[4Cl$Wf6*1b*.dWv/Oy+X[IG)O$Is({AVkQy7$##-u&t(M54k$q{l##4E2<$'5[A&xuas(0ub*&6I+.(F#@I)dblA&/+IU$",
+    "t#-^(Y8PG#t&hD'G/MR#h't)&WT]9-2_xt(bDe_@)QO+'br,c#|vi'#O5j{,E*ty)|9f67|^l0>G53-2W;fP-QsDX%nVr_#$|Rd,",
+    "P@vT#:HBB0DL77,XC0I)Uu,c#W^S$#eZ/t(u'Sc6{mjs(sWiC'.4LA%yoj1(f>Pa*xrKz6f*/g-%kbZ'8HP5,:HrI#'Xqa#>5<q'",
+    "rl.:9u@ND(M]=@%KPF'$YPPi#2MpV%evxL7j`(a*.f+&/1ci_4dR{B'=Z`'.lm|*&v>%##CW:##[fX'#&dEEJM-0##78SG(5IXH*",
+    "2(Zy)#Z$F'K=bt?VMhy+pm?G#0$n@&{8]A%Lda5,?e1T$QNk/)i[$.'V].%]sHU{,WEjy*O|jM,[hQrG6Li^'|YRM#;1X}Mw/Oy+",
+    "a'###$:.3*{4+Y&P#.zJR0I@1R-p](Bq*<#vlPC&EXIo_;Z_Z>nlOH#_*w[P<|[*;/UN'$ujK.(Ts@a*/74v)=3`>%'%q&$MZbf,",
+    "tU^p&zzND(0)<w)]_rC&K==|*MhPC'Z}[1*YNeo0?%tW07Ij_#.',3*J$T;,Fq_</;DZZ&n0+_)a[&,'{nyC'gp,.UmxWKMXl8J*",
+    "T6mC#3x2Q#'x2##t|UH*[gbH)/=bs(m^Dv)s27](R0fX&qT8=$Xa,[2uj+?/`NMR#hH)G)dve|,CB]4*9}.7,^3c`*Nw,3*se2g)",
+    "YNeo0=Pq)07Ij_#hdIo_;Z_Z>nlOH#aK;QL{{H1Vn39##0a$##{J@&#kVkg+oT0;.'3v)%ujK.(<r`[(-;X'#%Vz,TB4YA=c{U8-",
+    ":8=3*FR'O#0S=D(VyEW%}D#_);KP&$[o(g#-+}6(qd`r>$Kf>RXKFjYDl^.&mLU^(gjIf,Ht/L6#^a#.hP`{+'&)C&EH=($Ynw](",
+    "zbu3+&NFu(NFb&#{&g'%P.xr3<#3v2d+jy*v4N2*ns@+&p;Ek###PC'fzSq'XBeF(<VE($M9.p&xYT(%|};T#zjrs(+}^u)y=lr'",
+    "FRf@%{6HvK5%<@&(GPg,q8mS$5Yoj#'g6H#?JxH#UqtcL<+K&;g@Xs(Cr,c#r2]L#pU-](mzbv4q#','{Y^k#gomq&ahJ},wX8#.",
+    "W/0C'`;d<#Wrh'#jFRU;KI/6,hInX&nB0V$WB-E'5itL,p_|$#&GXP9`Z-I#p;r4L28x|CBJ4i#3IQR*M(1=$nuB<#f7R/0#GQr_",
+    "v/Oy+Lj9Y'e([`@42(a*Xfs=#$#SL+*2Hr2i1rD'y6]i8x.B&$58Aq2+490)`Z]X&MK,@%^<2r'+gKA%B+qt(>,jU%UhP^)gWwW&",
+    "7V|$#EpAW1UEoR#LV(F#?JxH#UqtcLH|8ZI_&5Q#6{Y3+s%BZ&uE0g,Hs%S9;1oq<Ot]F(t<,l#I>^^(|fZ/)BG{n$4}r*&u6`1*",
+    "bXF](fn10(@0+##+CB##`S$K#KF}.(0yfs3keCr&mo])${UwP,{mpo%b2LY%hh)M,YA<F(?_]K+&pvR#BhE2*|K'6,7DPV%kGYn$",
+    "&b#F(>jr%$9r(g#-+}6(2_`r>af=L#0$aP#',50KX`&c*gTt]#?dSK+O0Oy+kNG/by|]P.Y(K$#2JU{,WEjy*O|jM,+7pX;If[&#",
+    "[y1##U,_s3/IZm$f_WD'W.it(yS]y+gf.P#?JxH#UqtcLLjw/V62;i#H,yYTSZZ/)_.:T$s`$_(%:W1*eB4X&uW/>$<QP['$qnk#",
+    "c@6u({8_u)7$0C'CV^R#qG@&#cRM(%X|-q$gsD_'qv{/)aE-8-E4qH*ErFJ*OBz&#xb0>#Ko:A&`h<>%OQ#K+?xcG)*8;l$,^L(%",
+    "69)%$RlVD(U0;A&G|CS#tu6b*[CnF(b*A_#ibqn%a{`t(ObM+1G*H>$G+F](gwF,'mf,c+x)GV%']B)&N,g'%MNPo_;Z_Z>nlOH#",
+    "a-cE#HAxl0to,c#XAl)&gKY^$qN,3*,-U^)57T{,j{Zm$t]oj#O2UE(W4'(#r2]L#3|SK#vc3l$rVR*%v]Ld+^KNb+2ctS$q%6j#",
+    "g(r&$;kyn%IYiH*y>7I*g34F(6d2m$cHrU$]tP0)e}#4Xi`$##fwFH#`Z-I#p;r4LiW(=F8^3i#6^/##y)G]'cO4d+Oj$`'hCAZ'",
+    "-rdd,@9[E#YNg^>1Jsn$[DnR#%ZmX&7sl_)&yz=$@:7&$o}4{Ku/Oy+F>[86pB#Q._ZGI*gJOD'XbeoGg*ES#bI]X&WKOg-(JK4+",
+    "qm@g,KK^{,RFME(*1nq&y[Wt(Sii|NoLZzM8[(J*R6mC#2E3Q#BMwWSn%ipRRi;;:p8A=$tRK4*Yox'$n1?T/Q1dw*}Aqt(c|ho%",
+    "]VyV$L#T4*8l)f,_<iX%%xdx*;9sH)9M<l#W`U-'OJh1*sV.](DlqI)R'y&$Fc52*q%;G#K?=($+o(g#-+}6(qd`r>0?*G#Mt/a#",
+    "b7Oy+0(###6?)G)GxK;#/J62)7@lY'd/YU%BB]S#}M|d,%LSm#f,UE(thaH*&mcG)afqI)m.r&#{*m.(wD$4Xi`$##%:4w_;Z_Z>",
+    "nlOH#0`7gKuni]Tn39##0a$##{J@&#7n|*21Dnv)[`>o&uIFj#NH8+&J|?6,&q-{*)8HD'=?5k#EWK)%CB#9-Sh_b+$B}o1NvBg)",
+    "'I%($5o(g#-Vzc'2_`r>X3@J#,LYg#b7Oy+H+###`IeL#p:tL,razy*beOz*hs1Z'k}E3)igOb*}^1k/ve9*&;SQn$d?pI*G|1m%",
+    "Nh{T$}2d<$=,O]'|5S4+5$^^)@Ow2*$uYC%P]Fu($pr%$1o(g#-+}6(qd`r>JksH#5IH5TdZs`*uGAU$0.8t'kH=P-LK,9-ijk>#",
+    "Y[Q%#Yyq'#|vi'#O5j{,jR8)0M,oQ-`Vph,?xnX&lgO&$tjyn%CF7t(Y`>o&,>n:#LSnE(Zf:m$=8cT$`]43*x^-I#`Z-I#UqtcL",
+    "LQ&[31|N[(Ur,c#/CkN#1B{E#W2sn-;QBG)$'k(1Aw:G)}Z|o1V)TE3LMpb3.VH|NcN$###lcy_WT_Z>5}`H#:486JcH/7BAtR<#",
+    "k|k%#8k6>%z5$q&):il0v0Oy+k{/.J|.<q'S_K34Mw}q'))[C&=<S<#9*{*&OZ3l$zAS1*D,{l/g_)%#7[@O*KjIo_WT_Z>5}`H#",
+    "&*]dJ<MFXRn39##0a$##{J@&#=Lcb*6Qo-'TmC;#>vzm%w{9G)bM5{+eF}.(8n]^)Yn3.(K>S*%7s%p%=<j6CD(###=g4J#?JxH#",
+    "UqtcLuzXp=e]_1*5s,c#|vi'#O5j{,W1fJ#uIlE#*cl/(`uK;#O8p>%7kPs(JLpc*MP#e+l`*e,e%Ya*&L2=#%&3)&{u/G#Go&i#",
+    "OZ@2)POMk#$Dlr'315k#zb/C'jeJo_WT_Z>5}`H#qE*+Za^SUPo39##mN:##f1#(.Qti[/'*rt'Af?z*1:D}8<if8-ijmS#BkRA&",
+    "yp7C'*yXs([q5Q#/%T3+d::m$E]Hy*Sze##8YP&#g:e/(Lil*%6j@I12HX2(bNb&#3+|URmxWKMXl8J*T6mC#`d3i#@VuWSA%tW0",
+    "7Ij_#.V.b*,*T;,.'Hl/7Ow@-C+)N#|+An$zAS1*D,{l/g_)%#7[@O*KjIo_WT_Z>5}`H#X+5IR}dlubn39##c-;##[U};Zy|iV$",
+    "H8Aa)_z>);rkHd6)Zqu(=}>?$;fU-'r/{`*$=m)&{>wp&mm:<#T2(+&>ild,K0N'%)/*r'3gHn%CBA0(MZ{U$QGWz+;taH*aGqt(",
+    "c|ho%r*Io_;Z_Z>nlOH#26hhKX=d0Un39##0a$##@[P&#bH=u2N:n(%kgC;#yejm%F-D@&5^Pt'iRE.'H0Q0)Z;R/)9*XV%h9*4+",
+    "aUKY&TFj`*eGP5,5X@EJvI0##f?mF(jH>O-UTWO,W1Jo_;Z_Z>nlOH#Bg)}KX;6^Un39##0a$##@[P&#i:e/(m{E4(6j@I12HX2(",
+    "bNb&#h^1A__(J0KJD[r&1.YH*(7pq%bGXI)C|%XSoLZzM8[(J*R6mC#?S3Q#gjwWSA%tW07Ij_#8@;ILqUWt(v8D@&ouC;#>u4k$",
+    "U4)s'[w[q'2Ah>%aJG&$m2{:.@6ZM+U=7D'xy:T#U9)5+)/4i.xfW,'0=3Y&pFV7-TAxgLIGP5,rwKo_;Z_Z>nlOH#RPVCOF88<-",
+    ";B};##:lA&;PF](^Bv(%A@};#^3:x)HbS%#Yyq'#|vi'#O5j{,hArN#ZhYZ'(VfR#w&;l$yx@B'r*;A&)|vk#R+q'$<7x,'aX:r'",
+    "w+E@%qmn7-hD4(%UUQ`*(Y`V%(Wgj#u0|URmxWKMXl8J*T6mC#v:5%$75vWSA%tW07Ij_#*7?B0s[$.'auE=/=]@c)6xH0)qGP5,",
+    "8j@EJ7D0##I?lM*t1VH5=2qD&+A)/1.ZKr0^BJo_WT_Z>plOH#m-dpO&aam]n39##0a$##{J@&#OpTH*WB1m%cG|z($$yy+rG2r'",
+    "WP{5+Sf)0(Bb(0)U;fF'3XDV0#oyy*SGG,&GLf5,oq+.(LWeX&q^?1)dHT^)cNd$#rEkM#?JxH#UqtcLy#_r>d|lP./r,c#hS&I#",
+    "1y)T$Fe`1*PdTX&2Hh?$&]oJ*uLlu4sIVw(q^)[0fdg(%l158-_LR/)f{+)%KfAB&5b<v)=6<@&:,m##_'d<$EUxV%E<F](%(yt(",
+    "t`$##9B=v_WT_Z>5}`H#6F{E#IYw$/3s,c#?CoJ#9o:[$,U^W&zol/(5&VW&4TJU#w:v@%N]Fu(P(Oz+@V)M,S7xJ*KZsM+v{;_)",
+    "PS.2)o}`b*Nmj5,'|bZ'/xR<#Yi;F(BMRs':UdF)=+S<#Qg/##tKAVR2D%)%@2&](O**m$ljwD(-oHo_WT_Z>5}`H#Tnn3H]1P}M",
+    "n39##D]1##xA;'%o4q+'s<34+zB0V$lF.?$YGyH*+}A<$W()k/&=4X&>T^k#gomq&ahJ},wX8#.W/0C'`;d<#Wrh'#INgnGqI%)%",
+    "@2&](O**m$ljwD(|U+g#-Vzc'2_`r>:}IH#j$oc#b7Oy+k{/.J|P`$/hi8y*3<+s'#5cU.lm|*&t=$##Y_rN#nY.H#I85C2y*%q<",
+    "uZXg-Hic5+DR?q#P{v'%],&](%r,R#Ai}k$j:uq'o6%XSoLZzM8[(J*R6mC#W%QN#'DuSda)E-(]DD)%#I-2*x^p1*@5ldKIGP5,",
+    "t-###yN/##Mu{A2}A{+&X3=k#<qkr'XolF)Oba6+WI[S$Y^np&xq}$#<XP&#{A']'J+.h-ERkB.Y$3/(,Ao?%*_Am%cHx[(i_`V%",
+    "0xS;#8`jm%F6YB'7U*m$&.{+&N{t_)_HM-(1wO]'b>l]?ad,G'CL6ZI}E2:#8m5AHcXG[(VGm<#-;Yy*9C>o&}h&z*qkAB&GXBr'",
+    "W5L@&JN#;#8A<(%63zC'gTUE(#E5k#^{u(%v6xh-3p-c+HyD3*)/+4+NA{jNIGP5,)-###0a$##V[P&#5R)1)4@n(%P-e;#:}BA&",
+    "r8d<#=8qC'E(UJ+&ITF(VFDd+EK<X&lF6W%aTgc*t'i2)qI%^#4n_Qc8YtY'DzL(%'bLX&x$P+'a^d(EIGP5,'0###]F2##;W-u4",
+    "1+:7+e$JB&L+(,%Bjk},wL:n#tPog6wv;N*+`DG&7@_D(F8n:#eB*<$){np&SsVo&<MT;#_<`V%yEuA&NYJG)h5H>$n,*/(/av:#",
+    "}_3K#^S=K#pDUk#ruFD'bRR*=84xW%<kRA&TQok#q]IZ'g0i&$mkjm%Mg`>%[M5{+>bjZ'T<`1*QSy+'net*%7DJx)plYU$d+0t'",
+    "k$Ia#x?2@Fw/Oy+&eKgOz7$##|*azAa3uY&%r,R#Mdmk$OqGH*{x%C1#2l*&9jb%#y[<M*fb0#.gQ5p&F-q[(TBw'%LU/G#|Mj}-",
+    "=s,c#|vi'#O5j{,?|VH#4d=-'kT8=$m3UJ+g|$2*V$vX&P]gj#:vzm%,l[q'CN<w(eh2Z&4&u_)()P[(;;9a)KD/'#[DaC'CSBT$",
+    "3.tG(P`c`#`SV2)1v,c#W^S$#eZ/t(yxq)1Yg;Q.sWiC'k#<A%X_Y1(rhvW&OELz6d|n8-A5V)#OGsMC8Uv*2?Jk9.(V&,'ckX0)",
+    "5=Q5,XoJdKIGP5,Q+###0a$##]K@&#Z'NX%4p+S#gF>2)Tbcj/7ybL,n,Q=$|Ii^%K;Nj#/j])SyMfE(|RW>%s+Gz*T1cB&OCUE(",
+    "7%<@&{6}##DKYZ']K{m%VD^v)/FX>$)1+)%`VC<#E>nJ#_w1G#IzD-(>+>-'9^'6,2:xF%7hpI*Iypi#>y6z*4|QB&13EE('Kfk$",
+    "wY0a)cem@&mSJG)'0H>$Cke(%|nN,'^W#.(G_G[((V&,'4N9*&Mw-2*8bT;#bA8##'fft#?%tW0/Iha#0etC3>eG&$sJTk$Q}l<#",
+    ".<)Z'auW&$g-bB'W.)s'AT_z+&S--'Th]^)#fQZ'U-EaL2T5Q#}HNc#Wq)m$G2UE(dl]X&K)j&#^3:x)@r?P##f$LWZB.>%n3QH)",
+    "Yykn#%nsr'vhaH*qDm'/8d2m$u)&-&JcP0){?4tJq?aN,5V4@&Pe3;#*}r*&ar:4+Bfxz*^_2r'^&zn%cOcG)B&@i#-$e)&|Qm;#",
+    "-#PC'lJLq'{xXC&O`U.&ao:Y'njCY&->;T#zjv04##CB&EX0F#]`?EJK@=?-;B};##:lA&;PF](^Bv(%A@};#|CJx),/Gb#=$.+G",
+    "Uj&i#5,Yo$Au^E'p^*A&fd`N-ZRZM+TZmG'+V{x*H)r,&ak8U$SbCD3+490)[VWV%[z[;#A/[A&fGU:#iQyC'&uTv)X,Sw*r*;A&",
+    "dnxv&Mtcr'#V4@&Pe3;#*}r*&ar:4+Bfxz*^_2r'^&zn%cOcG)B&@i#-$e)&|Qm;#-#PC'lJLq'wtSA%UAqG#%iR*%x40a*L|:Z%",
+    "q?./4N,XgO]rq<-;B};##:lA&;PF](^Bv(%bP2<#`kin%?B$H5=dSK+O0Oy+&eKgO+gHH*7(V04jO.X;#Mm$#O,GD'h}4E(7%<@&",
+    "Pe3;#*}r*&ar:4+Bfxz*^_2r'^&zn%cOcG)B&@i#-$e)&|Qm;#-#PC'lJLq'spN?$b-LI<DRs0)8PT;#^%PO#5z@^T%SG[(gGDX&",
+    "LU5-'bW#.(%SG[(HeK<#S%3)&{c$##0a$##@[P&#hAEo&n)tr'57IB'oFh>%([W&$u>N](4)@i#,sdF)[wXn%Y&|r'ec9x*0c3j-",
+    "jhvW&#-n@%91NO-/_?i#G*D}#b7Oy+([HH)e+h$/Chd}-kP*r'aeLq&B2Mc+dq9*&rBQ5,82<Y'7Jcf,8HP5,VmZ:PwcYWPA%A&#",
+    "]'NX%_o)U#*WN2)R<`1*?>^l#q']q'QbSl$3ha,%/O8C&`Xl/V$Wrt'#V4@&R96j#i's*&ar:4+D:{M+[/0C'^&zn%cOcG)B&@i#",
+    "-$e)&j4l$#-#PC'3VLq'mHIK5'&tY'oN(+&M#T.(WUO[(R0-c+TRP7*YNeo0?%tW0Wf=I#qU8{7GLfn$5X*A&`))U$C8Oo%-8Vw*",
+    "33IM,nFh>%([W&$u>N](4)@i#,sdF)[wXn%Y&|r'ec9x*0c3j-jhvW&#-n@%91NO-/_?i#5U|9.&&tY'oN(+&M#T.(WUO[(4b*4+",
+    "TRP7*YNeo0?%tW07Ij_#4iyE4>D3)%eK`i#ZIMu)_T-h-auW&$<kRA&Klp>%tA]K+D}/['s6`1*A4T.(tVG4M2L3i#K;6<$L>[Y&",
+    "gm*4+r}{Y'?qu)%J5b0)}OH+''x|_)}GP5,bo&i#5^:A&Gb|H*IQX>$/Crf,.ee.'&MmN8(1`1**q{T$ai$##H44)&yCMk#Ds>D'",
+    "H%|D&owh&$gnT8-q2ud,#DNj#WS[_)/)4)%@S8H)XT$)%1g'`#w:5'-d}fW&Tk4X&y@aq2ju^D(|]w?%M|CS#jSpn..')6Y6(4i#",
+    "NS7<$mNlY&F]u3+531Z'=qu)%iEr0)}OH+'f2:*&JHP5,+@$:#r38n%I6$x*h{Zm$lto7,<lh&$c|>V%qxj{7eb]^)gFy&$Do$##",
+    ",:4)&yCMk#Ds>D'gN#t&0rh&$gnT8-a}`[(-W/&$I[/1)/)4)%gL*G(0d@F#2Z3d+*0%r$c-s*&6_00)amDi.nj'#.?50C'n]_j#",
+    "v6];#+E8n%1o:&Q0vvR/u8|6+TWUk#fWRr'A)?E]:2(+&{h52*uaO[(hz`P,)ExH#S^z}-'iVN-[k#w)Q>5X%#g>2*+aou)U+%q&",
+    "rCm;#;@10(ff$##hA0##4`tY'N&M-(#TQZ'3KgJ*P}Ym%F6YB'nSHH#)ko{Aty|1'&)+m#mCpD'6vxI*(}DJ#lJ<*#kCHz)^}JY'",
+    "FGbd,#a-W%A8AZ'ONhb+6U4d+L_9M,Xbjs({B|r'4dNp%1^4q&/hBN#fY>u(?$c%#^-Ni,Pi2pHiA7%$8qL}8oW%W%R@IZ')Ca{,",
+    "-F)z)[)U67'7ta?nM.+1U;fP--PFHJ5pdP.dkv(%MFUk#d(PC'EvS|,i*#l$?HIB'm@ME(eQhB`i`VcMy)n@%Q*#_1)}@pH#uSq'",
+    "69wp&J5eX&uGE^(VNk/)ba'>$jrht(}]F2)tVl$#3EBT$j,r=0LGcv4>Ok43WwNH#$az}-3xNF);N}q'YLg?%jzHU$;j*W0?5^$O",
+    "i%jC&Y8-p&?Ko3)|sN?$K`'I)AL`]??dSK+O0Oy+k{/.Jz7$##Q/2:-B|]S*hpI*&by3q&[i6o&@|lw)L-2*&lsDJ#7Q'#6{%;*%",
+    "<(9y)wRIU$^Yin%KoalF0vvR/wh#f+D9>j#tWRr'7JdA]<b*Y&y83_)XgO[(IP^}+AM'G#g*sL,-u,c#|vi'#O5j{,WxeE()l>u(",
+    "=VO>%xG}##eVx[(H5KG(t+F?%`/&'$K(e.(CrQm%3Ne|,<PSF)xY=p&7T};#9l.]''a$##U8YF#hGUq%WqHI)n-j5,JjpV%R'k.?",
+    "zmKj:v@y&$].kB&{GAU$uB25+JJdA]<b*Y&y83_)XgO[(IP^}+brY1^NB;`Vn39##0a$##@[P&#P@e/(.vE4(>ptx1TR5_'bNb&#",
+    "v8iB`i`VcMy)n@%Q*#_1;:[F#+E7u'EnAP9_+y3Wo39##PT@s(P1-k#u%[u$qQyC'VsrM,<ve>/;[4(%ty*r&C>kZ&l``46vR9=#",
+    "5Q4i#77)+2squ-((*^(%_|-q$c$y&$P@.](i.pb+#O^u)Qu*A&fBQ]%Iz$v(/5=o/eKFd)kA5=/liLY&>/90)4HP5,A+###4e)%$",
+    "^Xr_#g*=R:$N9p$/-r=0F|9f,J^Z%#92t>#$6dL#$wy`#d@?+'Po|)&u6)R.tThp%[W'['ZF)D3E]FX-U8m}+I1}WSvYZs=z>R=#",
+    "}1dA&B<Fm0<WIZ'*Ay&$P(7o%BoTv)RO6Q#tl@U%t.b=$lFkG)lyu##NXP&#g6?2)@@l*%y8@i+9$i]'PzWI*D4dm$FGpV%N??b*",
+    "`pXy*|P+;#t-LX&9a|9.J'###|nAM#qp?U%7s@N#kmE2*.$T+#`GmL+Y@MR#%<|mC,JP^)&=4X&8R/>$R|RA&4;(o%MkZ*&x&=p&",
+    "O{HB'PVIx*iV?V,E@w?%Ml8M,vx-K+-k/o%r_2<#?hb;-<|DR#FH`V%g,@6,;x5c+@'Z/)4EzF#Ts)T$2Umq&F27>%KMr=$SVpy+",
+    "ZXO,&JRW[(#SF](U}E-'s9>](,o6u(]MfR#8gzZ'LU/]'j4|<$t'RT$dN-2*KWsF#j28hYw/Oy+Z32)&D)a>$_9&W%s@?7+KUf:#",
+    "56fJ#Q)/a#WBr`*&LT+#`GmL+ExI=#Y&%@[kJV($yS90(yD%i-(8Y,&YvKL+vT,w([u^($nxS.(I_G[(N9c*&<4s<$XEHs(M$G?$",
+    "&add,[3c0(eMDX&i5GI*D4dm$HGpV%.//b*flRr'7t+;#t-LX&;a|9.N'###%@?##'M?(#Y.,v)KTvJ+c2io%QMvE()0gu)]NQy*",
+    "Nm'zXRo6i#oRGk]:@xD'b3:+'RR7]'VQE-(UAmM#q:tL,Ez8y*Ca,w(##BZ'2{>2)DNjl/qHf^)W>q&$`u.o%[m[|,)'R<$*2.'$",
+    "mwR<$j^W,&b];L+=&F?%Eyrs'e&xD(UM2r'v1.c*[F}.(a^?+'O@GV%[R$]HHGP5,z,###>z.'%c7LS#yX5E'{cC_)4Z(+&$HRm$",
+    ">6?O,mJc$$b7Oy+([HH)e+h$/Chd}-kP*r'aeLq&B2Mc+dq9*&rBQ5,82<Y'7Jcf,8HP5,.}gUR@A7LMUO3:#'9^@%S3:+'i;S:-",
+    "6vL-(+FRh#b7Oy+L^||,PQoE(){ksUPS*<$zyJA&OSJh94B/I*z[Sl$Gle)$KPPi#y81+%TK52*}[[9.|SO1*Fh3;#bc2S$./k%#",
+    "VB0n%Z=6?%zPpy+yi`,&HRW[(z<6](3m5-'<zP0),o6u(]MfR#8gzZ'LU/]'j4|<$t'RT$bz*_)/^sF#vR9=#v-^J##wy`#d@?+'",
+    "Po|)&u6)R.tThp%[W'['rXwWSE)yY1z>R=#2c.D'g{m^)PieX&*iIB&H*fv)2*4j.];'z*E,/q<[cL.'6:k5,S:,X&;T_j#b(PC'",
+    "%yZw*e^vR#4Xai#+SG,&K;;_)S<,F(7$ss'cQuq'UM2r'[g06++4xW%T^?+'MlD(%WNzYGHGP5,@[_wc2D7LMUO3:#'9^@%S3:+'",
+    "i;S:-6vL-([i1h#b7Oy+H^||,@j=E(ml/>$MIqC'+,]F)XI,q&.+UF'MvxI*i4+f*uz76,nNSm#-a-W%tPZY'&=4X&cavR#T<wD(",
+    "p_In$_;r5,zghV%+8)0(*oWI*D4dm$FGpV%N??b*`pXy*|P+;#t-LX&9a|9.J'###Y$B$$b7Oy+0WBA&iiPH*SzH/4sWiC'04LA%",
+    "V_Y1(f>Pa*/WcU;7Jcf,8HP5,8Id'R@A7LMUO3:#'9^@%S3:+'i;S:-6vL-(O2/I#;Z`1*,@S=#j5TF)GA$q&/$ss'cQuq'UM2r'",
+    "[g06++4xW%T^?+'MlD(%WNzYGHGP5,M+###{r3)&BT^k#DP)%#cXP&#Kjgn/]#O'$H8rB'biOo%{@9+&q59Z'obZY'pe9*&EGB2L",
+    "e+=i#1MGk]@CXn%Y4H>;lEHb)<K7,'9Gk*&;vDJ#7Q'#6{%;*%<(9y)>dYU$^Yin%jQ=jC)STH*#pBr'18RB&<;NJ*4gKq'+evE(",
+    "nvz0)muZ)&gcfW&W_F'$IZ/##=w/a#vmu?/1->2*E$v3+<Wc5+LRL;*xxgB1?%tW07Ij_#PXYURViJSD&u&4*OHUc+{FTX&V|1m$",
+    "DWvFVe+=i#1MGk]@CXn%Y4H>;lEHb)<K7,'9Gk*&;vDJ#7Q'#6{%;*%<(9y)>dYU$^Yin%AA+lC)STH*#pBr'18RB&<;NJ*4gKq'",
+    "+evE(nvz0)muZ)&gcfW&W_F'$IZ/##=w/a#vmu?/1->2*E$v3+<Wc5+LRL;*xxgB1?%tW0/Iha#RkCd+Z/ER#$NbV#@sQ*&H>v-(",
+    "Aoa?$<7bs(`h,@%)`W-%l>(C&/W1EJViJSD&u&4*OHUc+{FTX&V|1m$HrAvKTC;Q#1MGk]@CXn%Y4H>;lEHb)<K7,'?eP.3#AqG#",
+    "<SH+&(kd_)i^&u(]MfR#8gzZ'LU/]'j4|<$t'RT$bz*_)/^sF#+O[vax/Oy+m:7+'J7In$_qF($PR#L+&UN3*2`t$#Kgst%-{ou(",
+    "Ae6z+m7WI*$5Y=$sc+S#P^a5,pT$X%r_{/)Lb$.'FfG/b.2rX2[OYD'#'FL*Av<1R2D7LMUO3:#'9^@%S3:+'i;S:-6vL-(;<Q_#",
+    ";t]^0fnF{*VXwWSE)yY1|nTl#k4t$#gXP&#>gt/(V#P,&(f%p.@IDd+,o6u(]MfR#8gzZ'LU/]'j4|<$t'RT$bz*_)/^sF#vR9=#",
+    "V%OP#%wy`#d@?+'Po|)&u6)R.tThp%[W'['l`HtJa+Zs1kn:M+7s,c#b</(#Y6qN->uN:PehCF)5o8y*9c@C'bBVL*[[6p%{@NJ*",
+    "4gKq'+evE(nvz0)muZ)&gcfW&W_F'$IZ/##I,^Jco39##PT@s(N]*<#8ix@#FY4@%(asG)]q{m%=S|*&Y,c%#xU$*##<-3)hD%##",
+    "CEzF#<yGU%7s@N#kmE2*.$T+#`GmL+Y@MR#Mih2WW$6i#@?E^(u&0;..zk%#Ord+#O7hiC)STH*#pBr'18RB&<;NJ*4gKq'+evE(",
+    "nvz0)muZ)&gcfW&W_F'$IZ/##5mV0$?%tW07Ij_#X37+'a{N-'8LVj#0WzB'f{${+N`pb*jX?,'WWcT$,SDX&T-PDa&aam]n39##",
+    "0a$##{J@&#OpTH*WB1m%cG|z($$yy+rG2r'WP{5+Sf)0(Bb(0)U;fF'3XDV0#oyy*SGG,&GLf5,oq+.(LWeX&q^?1)dHT^)cNd$#",
+    "Q5T}#b7Oy+0WBA&iiPH*SzH/4sWiC'04LA%V_Y1(f>Pa*/WcU;7Jcf,8HP5,FFd'R@A7LMUO3:#'9^@%S3:+'i;S:-6vL-('iT]#",
+    "he_'$$A}.(:WWI*D4dm$FGpV%N??b*`pXy*|P+;#t-LX&9a|9.J'###r*;##A,z'#jeiH*u&Pt(hv`L,bHWO,178O-UI-p&rY};#",
+    "npm8-uk4R#}fF,'wrn=0r$Ob+8E}##vg<J#{(PU%7s@N#kmE2*.$T+#`GmL+Y@MR##^GhC)STH*#pBr'18RB&<;NJ*4gKq'+evE(",
+    "nvz0)muZ)&gcfW&W_F'$IZ/##`ftf#/p_O,|nTl#$WFu(mQ1M$b7Oy+i{/.Jz7$##-N{`)cn*l$4kHu({&CT#6gzZ'i$20(U[ul$",
+    "z<:/(r6`1*:,F^(qq*Z%rQZ%#3t1qHmwcb+oq+.(..c*&DbJZ&StQ/)ule;#nEzF#{1(^4SBVk#%3dR-hUt6*Ri76,+iM)#vk9*&",
+    "G<EW&o]IZ'TmN'$q&<q&$dQm%TQr`*td.,'lQIZ'0wL*#/EWb#WlNfMiz7n%|L<l#O54q&YA_O-,n+w)Zq}A%)Kj*/TdNi,lCC&#",
+    "S5:`)iP;Y&TAFj#8`jm%G|Lk$1^U{+i'4d+aZx1*U8V-'NNn+Tw]$%N[mW`**SDX&Xc?>${1>U/D)l:-nK/&$I?Sl$=djB'ya}@&",
+    "Z_/u'./Zx*gehH4,Njt>^/s.3fGde+FdT3+%l-2*S,X>$5(yt(E7bs(N6W>%kXv{+awg'$`I]X&jmu@&p_nU0zo4oFw/Oy+R62)&",
+    "o5Xa*P9x2*gVya*9E{E#P>qf-pu,c#|vi'#MagL,CC3'/n8g04hcSW0TkhH4,Njt>^/s.3fGde+FdT3+%l-2*S,X>$5(yt(E7bs(",
+    "N6W>%kXv{+awg'$`I]X&jmu@&p_nU0QsDX%I[r_#R62)&yme8-wrN](:%jK6U0nm$fO&H#zoEK)/yyt(E}436FwPF#*/zR/Cs_/$",
+    "@g,Q,y|<A$=w;Y%xy$F(BR,J#ag>[(>JH1)8,1U$$(bB'b1Zn$c?W1*l;l/(DBu_)X/ER#yJTk$'=Zn$@$[Y'l;l/(9F&7,{GP5,",
+    "-.###XD0##=Jt[&WL/z*V2YAHx@i<Q0pcQ.A6DB$O;=XSVwl;/g#S=#7nyN-^s1=#dV*L#CFB_#b7Oy+o32)&ui`6,RK.](0.c*&",
+    ":.8t'0s?$.NkhH4,Njt>^/s.3fGde+FdT3+%l-2*S,X>$5(yt(E7bs(N6W>%kXv{+awg'$`I]X&jmu@&p_nU01<Uv(%u,c#xnd$#",
+    "(l?t(P-;x@gE;r'$v]q&}|<c+bq9*&;`s?10Gmd,7Jcf,8HP5,4#IaLwLgoE#wB&#]l?V%Vt(n$PuAZ&L|_</)?Ml#<c_D(KKCl$",
+    "Epj+%[hQB&#xe=0&yHc(-(2n$#MuS#APhV%|H-2*o]IZ'RmN'$&d<E(r_In$@S^-(9#R0(8C)0(XHP5,%+###XD0##t_,l#O54q&",
+    "YoND(g]vv)<amA%G[z*/D(@7+sZD_K4;r}5Q*r+'(aF,'AskY'0@m##-)X56-rf8,@eW7-QQ/&$IG[r&Q[<v)?f>o&V&m##_'d<$",
+    "%i4X%)BF](`t}k$xfM@<^&)bVv/Oy+ug9Y'Re`1*o2W,'4xjn$BVoJ*sxiF4VOVw(.XLT#}8$##)9-p&M2R<$XC9B'x#@C'7yTk$",
+    "*=;.(}_m@&g`tB&KPF'$Snw](;$VI#1Zw$/3s,c#?CoJ#9o:[$,U^W&zol/(5&VW&4TJU#w:v@%N]Fu(P(Oz+@V)M,S7xJ*KZsM+",
+    "v{;_)PS.2)o}`b*Nmj5,'|bZ'/xR<#Yi;F(BMRs':UdF)=+S<#Qg/##tKAVR2D%)%@2&](O**m$ljwD({Z$XSxZEE'MBE@%]NK/'",
+    "u9x?$ZQyC'smrM,}Ohm/[Y9*&G4Kr&/6cT$z9%-'SD%##U$WH#Mf-/4[k@F#P;A5+DN>q$_{u.'ui@0)Z'2:.b.qH*G->p&7T};#",
+    "9dH&#/u:A&h9Qu)L%qN-`(fK+=Wrt'^IN?-bOJa(y)D4*<Sa6,J=f^)C/)U$I}]@%AG^P-Zf9B'3$pj#91baHHGP5,K+###N#1##",
+    "QRqD(ty<R#UU2`)`MWt(%5TF),'iI*G'eN-N]x[(`j+)%`Z4E(_H2pH(Q5i#e.uWS':'{WaxeqTB_H+&4R[d,[xM^(^nZ$#|H%?%",
+    "UOD@&8ob0(%*V-(eFy&$Z*f@%28TF(DQWu(2tCF)[cw?%`4dL#}GP5,7h6b6N]x[(`j+)%?J$E({9TONo39##PT@s(N]*<#8ix@#",
+    "H.7o%F/vv)yk{m%[}#Y&IV?&$-V$*#SfkZ&p>%##9oGG#dAxl0Ek@F#qAsY'X,H&$@_tT#m's*&V-3_)_+7</Q@%O-?50C'3:r,%",
+    "%ybB&)b2?G2*]},I:_D(Y4%k#AU+K#VHP5,5+###D]1##fi:'%(I/6,G9^X&-}jU$+&i>$KV,v)$ka6+vbU-(D6i&$4%k[&|J1H(",
+    "z5f:#'94(%-3t)&IU5'%LXoQ#Xy4p&V,bF#9YW+'br,c#|vi'#O5j{,E*ty)|9f67|^l0>G53-2W;fP-QsDX%nVr_#$|Rd,P@vT#",
+    ":HBB0DL77,yzz+&S[$R#@-v-(Sb$(%MH+;#3J$E(>9vk$m7#XSxZEE'MBE@%]NK/'u9x?$ZQyC'smrM,}Ohm/[Y9*&G4Kr&/6cT$",
+    "z9%-'SD%##QwQE#fei5,z,lS,A8GO,9w9#.C2qy+?)%k#1`Z:-w?7&$}$9Z'6=lj/bo:Y'k{)%#f*ty)#jhe7;)j]=d/3-2x[3b5",
+    "#GQr_v/Oy+6[|jEbWL_KJD[r&OQ]F(bf+x(o;_q%C7HI)ltj;EX9#)%@2&](5`,@%`AAm%0Ah>%26&B#<NmWSpR;A%ITpz+g<1s'",
+    "V4]S#a_H+&&rJ4+8,M-(n/IS.a?eF)+G$q&=:s%#biP6+%r)l.GD9p9B.FJ#b7Oy+]v2r&wWME(X6QH*G8*G)^wXn%5g#S#d'(y*",
+    "u`,)$DQ2/(.9K4+b>]p1[/zg,1YG[(wR,(%<OlY&2gz5,9SJ=#O^dr'rZ^r$1}DE(Z]'Q#+bA0KDQwu)1#L;#%OE-'z5S4+5<^##",
+    "^R%:#g{/m/8dnP-dwVJ*wA/V%LVwY#F1{/)0SEW&b+FU/`RCq'Xxp'#(h&2HqMCr'E8cT$32j0)j3D##%;$##kEcR.c`L(%0?f-(",
+    "bd24+;P}?0LYiN,vC+L+R>9%#0%=J#Req=0'H[$+5:jC&E^vv):]ua'.D0@#P6lWSA%tW07Ij_#081EJj`$##jZKw*rw^D1)PM8-",
+    "3-p7-@89K6eacs'gSK*/E4w&0}*4r&Z@2=#0nQH*7o,c#|vi'#O5j{,GQr_#}GP5,UoIk.nC5k,W;v)$|K]l#7bFp%3gyI*:e/3(",
+    ":lL*#NJ{B&s7VP,jz'F4Chn+HanUH*`og?%;d`&$9Hz0)Kz+>06CJ:-;EVX;VdnP-Q7@o%B+qt(wo,J#B,Am%nc7>$SyFV%C$UY%",
+    "&1tA&.{%:#NcOJ#mL<(%2OBY'?0O,'EeF'$b@Y&#zRqt(y^oo&3Sr=$v(>c*l/0O+6yba)4(;G(@-%:#g`S?<`Ir[&XH`>/q]'r2",
+    "s,Qd61[b#.n-%)#5)(G#V9bU$<V&,'45c/)js@+&Uaio$#|9&#9HSy)EqIH).<ao&4^3r&lq7b6?umk$Ia#S#/k&b*2yC;#LBoT0",
+    "jTOj96OCr'E8cT$32j0)j3D##t/$##_d1R.c`L(%0?f-(bd24+;P}?0LYiN,vC+L+}-%)#5)(G#V9bU$<V&,'45c/)js@+&Uaio$",
+    "QN:&#hvSy)EqIH).<ao&4^3r&lq7b6?umk$Ia#S#/k&b*2yC;#LBoT0jTOj96OCr'E8cT$32j0)j3D##)0$##2uAR.c`L(%0?f-(",
+    "bd24+;P}?0LYiN,vC+L+FckK4:*kF#b7Oy+k{/.Jz7$##nth'#xO@'#}&;q0Q`O]'MeD)$l8Cy'rMRy)2J]F0kQ@^%eq(n$,s@N+",
+    "J2o{+L`'Q#T_wsU8Eho&z<C<#'OE-'z5S4+ULn##IR%:#P{/m/$nS77z*|M+kr,J#F[C@&nc7>$7$GV%E9D)%wj%j#gtm=0YLGj9",
+    "&<6-&{YnW&Rqp[('>>W%d2(%$5$@s(Dn(>#mXu@&%PnR###>c*Qo<w):y;G(k$%:#vphG@=pRx*y@Qu&9fhI*Hg=X%Zpr?171O)1",
+    "7O_o&N;ZT$isb/)`yP=$0#g{#,Rfv)H%7?$.2P['LG-c+;s&$.7k2<#t^Y*&`uu^)sZ0@#0m=EJj`$##@[P&#Ot{T0#E}o0pr%p%",
+    "O'JR.[lDr'7?,l$(af2*Ro(i#lC^^(ES{k/-2}j/{#@b*sYMX%yu%:#*7cf-nUr_#k{/.Jz7$##nth'##'r'#y+10)&D9+&T_9%#",
+    "HBs<${H<k$zHQo##qQB&Ot#K+.PT-(cv{T$s4W]'NG+_)=E:Z&nIJn#'_)H(YA@N,'6b'#&X0@#S6lWSA%tW07Ij_#081EJj`$##",
+    "jZKw*WqGi,nI3?0C:*k/@`LN80;N$90mH$D(f^`'c6UB#:l@C&}i,Q,1Y1XHs$3:#qeK+'Tn[/'Z=i1)HEW7,aUZ,&AvJy*9/Vv(",
+    "rJ3m#37_W%huu^).WIZ'}$te,#]e.(EVV2*0Vm<#2R9Z'F;y&$8i}q&qqK)%KkQB&?*iy+a8DF(VFDd+fJ&2)3SCS$u05q%<0lq0",
+    "v]-($Yq)m$lrht(nOkU$A.PC'7zyy+HOFJ*n.?z+gYzt'{*P-a{q=5UA%A&#&}OV%,BNq$Fe1Z&H;y[(k2ud,3=No&5ZNp&#JEk#",
+    "#@>j#xTCzM(Ilx)'>nv)%@AB'>+=>/)OBY'u<w'%:$P>$.QFu(ZN9H)AHTY&pcuq&x_Ps($:FO-CB]4*vR,d+^3c`*Nw,3*u95:*",
+    "h^3JKu/Oy+X'###oE$.'we;.(i@_'%Ef{m$`DdT$=Uz5,mbA*&L`ho%(ERG)FA{B'n>];#|5bN#D``c#6_>D(QB2r'GmPY21pZG)",
+    "^N};#t%|:-<PG&$8U_](mnm.?jTb`*ZR-I#PKl`)]#O'$iKan%LtLY%rOdl$lGu@&WCou)F>DF(yAh7,+hLX&3{TX&Nx,k#Rt1f+",
+    "z}v3*`70V$t6sB&1ewJ*g]T%#h5kF#=$.+GNe699/@-K*c.FO-vD.Z2eB>G4I2Zk/&SEaL*B4Q#SLvWS`$g?%%4pj:?.lw*CT:m$",
+    "O1-E(ZI,q&](;l[v/Oy+0(###6?)G)h-];#j9&2)MT*e,oPXU%BB]S#}M|d,b;Cm#f,UE(SWPH*6/5F(6d2m$2,UR#H7w'%i3'g-",
+    "-eN=;7Ij_#081EJj`$##jZKw*h&Ca(b'ra*#;@F4m,py5gh)T$}y)^#MD};#*|H+&(0T@&)vZm$w&/MYmtI;[y`LW&<kA+<pr%p%",
+    "O'JR.Y{['09?,l$mwIT$yD2q2vo,c#o6=(%R%y&$oz)`)k2U^)9;Y}-lw*_)dUJZ&j3:n#bMtG(YA@N,'6b'#|vi'#O5j{,GQr_#",
+    "Z(###6?)G)GxK;#/J62)7@lY'd/YU%BB]S#}M|d,%LSm#f,UE(thaH*&mcG)afqI)m.r&#{*m.(Tl&g-^gtT0vR9=#->Y_#.bwd#",
+    "3sAY':y)T$P%y&$L:r0)PmU@%$b#F(oS$|+1+###D]1##xA;'%qdsY'qh0a*^H0V$?Z@=$YGyH*+}A<$9Y&</&=4X&<%[<#]A9I(",
+    "DQWu((@AB'Q'&?%tt7>$b|TJ#:|/.Jz7$##nth'#xO@'#4H6C1;(F-'vb=($v*$}*A=dm%SoY;E^?[[(k$|G)Eg0&$>>w2*s#)5$",
+    "b7Oy+([HH)e+h$/Chd}-0b:r'_eLq&B2Mc+dq9*&rBQ5,82<Y'3<$.(dEg)#E>#xW&25Q#A(bl;uqu-(ctL(%X|-q$eS{T$:aC_)",
+    "{H#4+5ASq'7*AC'7)%k#f&L;#f$KA&['Kt'>k'V$HJjZ'ado^V@f/##O5j{,GQr_#}GP5,QkDi-S>L?/[T',&CN)=#'4vq&5C=l#",
+    "+}DE(171&#01=(%g'MX%T9'1)wfG?$Nv8H)VY$|+/-###D]1##z}7S$*b6,'8y@a*^H0V$lF.?$--*G)}:_c*x6X[((q{T$y(nE(",
+    "]ak^#`MA%#>h@1(.clq'Aukm$ZN6#[H|:vIE=iV$cAn3*PZ^8-`+(['`Es/)1ME8-g'###@[P&#Ot{T0xlu>/)e?h,?0XA11Hw=0",
+    "XwI5+:{>';gUD14',xQ#@rf2*&+0##fJf[#/54},M?gJ+FMqt(g7yo%vhCf#-T'H#hjp?$dT;F(f'ay+V(Kr'I@ja)Uj.,'Y[hV%",
+    "`(6p%=kOz*;sA=#F^9B&LE+w)8H7,'@:D;#2p/`#xjc_#W|&z+bCks'AfOG3IGk*&Ut3S#SX}hN6{/.Jz7$##nth'#xO@'#.p.n/",
+    "G&J6*/`nq%9/8I)>><32Jz`n.m%SF)^5)#-Y'###uZ(B2&bXV$R{-p%R]Fu(JX/V%-^^1*>%0##{_xb+G2|T$eT6?$DposIh*ES#",
+    "bI]X&WKOg-(JK4+qm@g,KK^{,RFME(e{]q&@mht(;=nYSp39##PT@s(N]*<#8ix@#FY4@%(asG)]q{m%=S|*&Y,c%#xU$*##<-3)",
+    "hD%##?EyG#r<8%$ju,c#+A<}#1&4I4lNk^#9`HC&;E0#.vJit(Uyoj#pRqU%ti?+'aPW]'=@s=$v0;A&-0bH*:{)B&6BfR#.p5c*",
+    "/DT&#PPxW%RP:*%cC`b*,Jn=0=]`?$(HmP.3|5?%CfE/%1]po%l]1EJ]t;F(1qgD(TU[<#e-N](&w8%$qFpN-Ou*A&%l3S#Y?:Z&",
+    "'^3<#Wp@N#VgAa#N#-k$`SMp&=L,[3slKq'M]=@%laV'$WPPi#2MpV%cFvy6f[#_)mHcr'MC+34d$)n%v0,>0^pI*&';w?%=5SQ.",
+    "Oxek$(`](%6jis(Zf:m$=8cT$`]43*KSzf->:kZ'Josm$aK_J*D*q</X6_n0_#?a#?dSK+['###o-0##/#Tx*I8jn%f_(U$GqW+'",
+    "sf?V%qu9e,WvRG(5dND(VWME(R^Mk#@xb*&@|CILy53:#w{(+2squ-(ctL(%<lxp$Boh&$P@.](i.pb+#O^u)Qu*A&#}0]%dX_u(",
+    "3%*`)eIQh+Dq_</9Uw^'MtR4+a,$X&]G''#w5h>%H/sm%;BPy*yVq+'Vuu^)7Cg-'n9p?$bc{G)C8,K+4Fss'_bRs&ntV+08r[1*",
+    "WMzAGu/Oy+H'###ZM@c*m|el#4iX%,o7:m$C)UX%KoL<#og7O#{uKM#ljp1*(i%`%n#cc6wv;N*?tMI#XHP5,).###Te9##;W-u4",
+    "1+:7+$Z/,&DHx,'*XW[([awQ#K?Sl$btf(%YOz5,i^<(%qmwj#il3F(RTVD(t@Eq&fEpW$]-($-8z#q&rK;|,j1l#.xY=p&7)%k#",
+    "nNJ:-w?7&$B5IZ'sT-:#NV3:#fPt=07[eq&8GWi.#pW+/.wu/(-N^C>f.3fXw/Oy+k*###HU,u1%B@z*_mx>-K}wO-o/E67i8]i.",
+    "(Rtu4Hoo{*HICW1Y.^A%k^TX&u?ST#aH|*%4wV,'R<`1*dI^l#Zvpy+tFg?%/o6rIa[4Q#&e(+22Z3d+2bUr$}RpV%24>](*oc/)",
+    "n>Im%CX;A&Yl{[%'jou()sHA0R2CZ&,'Hl/7+K`)BS^-(%R{*&5xR<#i|k%#:k6>%?F4q&':il0'(###o-0##v:=W0Wyoj#pRqU%",
+    "nAHa*iO3)%zgmr&WN}q'-QaH*ujtA&PTJ*%qZyV<7W;G'vD8T.%F7b6q^8F#d.|V1t,nQ,|nT|+EK5|,Su*A&rY};#Qhd9-VZ$R#",
+    "6K^c+LdI6,m{)%#9zS^2I'kM,juKJ4'wJm$G*{*&UUPa*E8-:#<I9B']HtS$LZ`';#xD*Qu/Oy+H'###>S@c*uCo?%Fq:Z%0Qfk$",
+    "#7z&#%tLb4s%3}Jyx@A1.C('#3[@O*&Xa<Q>].?ZNVh($D4<_(((-3*$rY,&#VN{+hCks'tA<l##1+)%v%^-($BDX&(#a6,%VLX&",
+    "ET+.(y8e;#.3km%VR?o%Pxk0(k_^-(EAm4*6D8&$&[is(x=mw)B7tY'iKJY'`x4(%#-1n$7<Y>$'e1T$-1@+'Po|)&a(###lt:##",
+    "nD6)#jeiH*sQME(-atF)]Gqt(f`]v)j5)x*sc3r&<79i[,=.NLI7B&#:r=X%oAXV$.1DX&>d[d,|b`?$:3]q'+&DA%9IAn$xI:Y'",
+    "a1+l-stJ*%(DBs/-|:Y'.*###nXA##Am?H#OWV9*{k;.(i@_'%;FXn%p@7t('1|:-&?D)%2hwj#g<1s'FkkL,`;kU$^_w?1J&D:-",
+    "22hH#]t.*H{{4Q#+f#XS5v8T[JGP5,V-5AH:c_D(rBb=$A^A;-JMfR#(}u-(L^A/)b'Fo/VEsZ&,(0['k^W[([awQ#KMsB&'To'%",
+    "5Mja*JPfR#V.kB&FoTv)T}1x*h_FW,Gpyn%G81x*Ci/z+/r1x*7JZ=#?WS9-<|DR#mAn3*B8Yf-7S@+'&`t$#zXr#-LmseC6e4Q#",
+    "t1#XS#6}xVJGP5,M-5AH:c_D(rBb=$A^A;-JMfR#(}u-(L^A/)b'Fo/_nR%9QPnq&*>cZ&>[km%SJlT#Ip}14$2iG#Rae-(Bd<(%",
+    "mZhp$B+**%cb&,'o1O1*UFa?$(HmP.Wg^@%hC@,%W;Nj#Y<%nGydov(6wQE#W}jL,fE)T,Ycc%#>0<q'S_K34Mw}q'`g|]=[tf&]",
+    "HGP5,E-###o-0##9e?+1Wyoj#pRqU%jN$X&iO3)%=@s=$;AKA&7;ND(VWME(2=Us3/IZm$W'*S-OZCzMBenY&U[$R#@-v-(Sb$(%",
+    "MH+;#'>p>%-?9m%2ruk$XYhK#ae2f#%jX%,*?3m#pNhW$9]K%#.H@&#2^=o/2j[*%(DBs//|:Y'@(###vy?##/3cF#Kt'X9nJnq&",
+    "o{-zJR0I@1}#z]']R-I#sgW';<s>>%^.v(%93t)&K*8U%LXoQ#Pq*l$J3^:#3`1M#.bwd#3sAY':y)T$P%y&$L:r0)PmU@%$b#F(",
+    "oS$|+1+###D]1##xA;'%qdsY'qh0a*^H0V$?Z@=$YGyH*+}A<$9Y&</&=4X&<%[<#]A9I(DQWu((@AB'Q'&?%tt7>$b|TJ#:|/.J",
+    "z7$##nth'#xO@'#4H6C1;(F-'vb=($v*$}*A=dm%SoY;E^?[[(k$|G)Eg0&$>>w2*Bv.a#`Z-I#p;r4LciY:P2(7%$7}7##y)G]'",
+    "cO4d+Oj$`'hCAZ'-rdd,k(GI#7Ij_#081EJj`$##jZKw*bOm`()u:@0+B:Z'CaJB&c=Yv'kjKH(?u@U$PceJKu/Oy+$.K865S3Q.",
+    "aZGI*F:?D'$D_m0)j#|+?S=D(hi*T#l6rs(=/rH*8xb_#|gO[(9vI*&^vml#)70t'GRS*%gsV?$a<1s'ZGu|,ymB/(V#6b#`Z-I#",
+    "UqtcL<CAU^k83:##0>rI&sMW&_]#;#G2tB&9MW>%ZUBL+coJL+hGYB'NbTk$>f4R#4+Ha*VBfK*d2jn%fNI+%tbu9-9&.c+HyD3*",
+    "v^p1*_sOfLIGP5,^-###mV&##6#$3*vDwJ*MOhN-8/vv)`_6z+06=E(&P6v'HNpW$BFHb)}2Ud+XpWX%b&2S.fPgv(QUCm#17_W%",
+    "1x$c+XidS${ice,vfE-'bEs/)c[&,'0Vm<#NL9Z'g0i&$8rwu(t8d<#[H&D'^`>o&{*Sx)F5Dd+Cw9*&%O?V%qy1m$<0lq0U%;]J",
+    "s$3:#ueK+'Tn[/'Z=i1)6y_);l*`k9pFew)?^2s&Mt:T#1_rZ'loW[(gN4w(4y<e*1sob+y2V'%&Em<#>m/V%m>(=$NqGH*n[Sl$",
+    "tpYL,(3?V%u8%p&(?5q%N`G'$O-t)&Eo|)&Jt2T#_=ld,Q_9=#nN=p&/pRT$n<Sl$SM#e+W$/z*AHDq'B3WJ*n.?z+gYzt'P-Em^",
+    "ocWYPA%A&#]'NX%_o)U#*WN2)R<`1*?>^l#q']q'QbSl$3ha,%/O8C&`Xl/V$Wrt'#V4@&R96j#i's*&ar:4+D:{M+[/0C'^&zn%",
+    "cOcG)B&@i#-$e)&j4l$#-#PC'3VLq'mHIK5'&tY'oN(+&M#T.(WUO[(R0-c+TRP7*h^3JKu/Oy+X'###oE$.'we;.(i@_'%Ef{m$",
+    "`DdT$=Uz5,mbA*&L`ho%(ERG)FA{B'n>];#SFsM#*:(b#6_>D([(n[30VLq'M]=@%j1TS#/l=:#.MpV%.Dv-(8/>8-3vDX&4J}K#",
+    "ZYqV%>$;l$>.QB't*;A&)|vk#s;&($w&h,'aX:r'w+E@%qmn7-hD4(%CMI`*(Y`V%,Wgj#{:QW##:lA&;PF](^Bv(%A@};#|CJx)",
+    "HbS%#h5kF#=$.+GNe699/@-K*c.FO-vD.Z2i8]i.8F`b+Q6H{)ZR0MYB2wOL9;XV$Jjt_)]tJY'`ONc*g7P['gZz5,I'X+''LT+#",
+    "O5j{,GQr_#}GP5,QkDi-S>L?/9Dr+&C#,l#YR(C&rsVE(p<1&#ZAl)&(l%Y#:X<(%,<-c+am>D'H*fv)#[me#K1(_3v@y&$:IWo%",
+    ",mg:9o@Y=$.QuX&i0&2*9@,X&tCNj#WS[_)/)4)%@S8H)XT$)%r6;u#f#P['wy>'$5.PC'?ZkpH1vvR/wh#f+D9>j#tWRr'ISmK#",
+    "ju^D(|]w?%/l3S#jSpn.6/3:[,r6%$sn]Hc?&1U$DM,<$//aN,)4q)1pNnP.{v[##gKPP948YF#hGUq%WqHI)n-j5,JjpV%kV2N#",
+    "xpMp&|IEk#|0+)%&BH]'U;6<$L>[Y&gm*4+r}{Y'?qu)%J5b0)}OH+''x|_)}GP5,`?$:#r38n%dYPD(h`UE(=/KT#)U-:#J.#)%",
+    "LI^^(^yx</+^z;/}RB5+q*K*%J^$##0a$##{J@&#-Rhr>v@y&$:IWo%.Aji90;Y=$,}r*&L6&2*+9''$Q,=p&Gav3*kK#;#iioU/",
+    "8M$J#Gp?U%7s@N#kmE2*.$T+#`GmL+Y@MR#1uuF_NVh($eDL_(crw2*&rY,&vkUw)^q#A%Y|CS##D]X&^*P+'No0C&XC91(p|W+'",
+    "q2T)%}(j=$_z<E(lwtl$q-|0(k_^-(/LA+&<zP0),o6u(]MfR#8gzZ'LU/]'j4|<$t'RT$bz*_)/^sF#rg*kDw/Oy+Z,Gt(thaH*",
+    "m:tr'r=ou)<f>u(hVFo&iH9H)V`G4MP)5Q#1MGk]@CXn%Y4H>;lEHb)<K7,'pPTt3#AqG#<SH+&(kd_)i^&u(]MfR#8gzZ'LU/]'",
+    "v<(>$5(LX&v6zf-J'###jHB##Am?H#z>R=#T0s*&DHx,'*XW[(Y1u##`1jM,M+|:-*CI+&L`ho%(ERG)8(2x*z?rF#RkCd+D8.q$",
+    ">^N2)Flfh.1aLl#M{;A&%h9=#hR8&#MUHn%+|;.Juj4Q#1MGk]@CXn%Y4H>;lEHb)<K7,'jxLC2#AqG#<SH+&(kd_)i^&u(]MfR#",
+    "8gzZ'LU/]'v<(>$5(LX&v6zf-J'###;vA##OCsF#|nTl#B{/c*uCo?%4%RZ&(Wfk$#7z&##DJ34w1gI#RkCd+}XLs$$SpV%44>](",
+    "eMVW&1iK@&`R;A&%h9=#hR8&#MUHn%Wz[C>z;8%$Ur,c#S|5c#G%rS.%Krh.iGDX&}-`c*r?r0)Z)a>$LA'z*q}yF4VOVw(c9b*0",
+    "vdu]3jKig,$Kvn13wNW%Y<sB&dS`{*NFOo%An/C'Y.fk$wu4^(NeMv([Lg?%SAp]'[N<;#P02:#f1p0@`P;n${brf-IAMx((Sqt(",
+    "VZmA%)Kj*/R|j#5V.w_'-(2n$#MuS#9Tn^(tYk/)T;6W%<N*<#V@x>%Yq9n$@S^-(9vI*&Q/IZ'm4i'#Q4Ah#5w#'Ejz7n%)Sp?$",
+    "xD9s'lMn:+K}wO-&icSQJZZwan39##N#1##^uqD(vM?&$t$53*|GWt(d:TF)X@2G)Df<q&D?4l#>fT.'_O5i-6<@W;voMf7QnaN,",
+    "GvsB&EH=($;Hz0)7AT3+2Z6u(L>hj#:,P['.4ZZ>N'###^.*M#V9bU$oKMc+%fQZ'/Ax'$pWK3+`tiR/Kf6[0&G2f+iW1#-.`>RP",
+    "R>4r'Ia#S#lNi+'2yC;#u@`';is>>%x5f:#'94(%-3t)&IU5'%LXoQ#Xy4p&,wMI#IYw$/3s,c#?CoJ#9o:[$,U^W&zol/(5&VW&",
+    "4TJU#w:v@%N]Fu(P(Oz+@V)M,S7xJ*KZsM+v{;_)PS.2)o}`b*Nmj5,'|bZ'/xR<#Yi;F(BMRs':UdF)=+S<#Qg/##Cv_=FH-%)%",
+    "@2&](O**m$ljwD(efyKB<E'1)Rqp[('>>W%vr>[(=,Jw*0Y+m#mXu@&%PnR###>c*l/0O+6yba)4(;G(..bSQXWZwan39##N#1##",
+    "^uqD(vM?&$t$53*|GWt(d:TF)X@2G)Df<q&D?4l#>fT.'_O5i-6<@W;voMf7QnaN,GvsB&EH=($;Hz0)7AT3+2Z6u(L>hj#:,P['",
+    ".4ZZ>N'###^VoI#<eq=0Er^R+5:jC&E^vv):]ua'tE]I(#?+)%O2&](0}|l$w<pH#(Upy+Cr,c#r2]L#3|SK#vc3l$rVR*%v]Ld+",
+    "^KNb+2ctS$q%6j#g(r&$;kyn%IYiH*y>7I*g34F(6d2m$&tEW%$=8a*wPuT0[OQ0(7W0F#FBa['}=BY'CvbZ'/Ax'$pWK3+`tiR/",
+    "-)%Q,&G2f+iW1#-m:j;E$OCm%nc7>$r.WV%C$UY%c{cA&dLQJ(=Fv:#'94(%C2&](0}|l$uf?G#sLhy+Cr,c#r2]L#3|SK#vc3l$",
+    "rVR*%v]Ld+^KNb+2ctS$q%6j#g(r&$;kyn%IYiH*y>7I*g34F(6d2m$&tEW%$=8a*wPuT0OCB*%bJ%)%@2&](O**m$3{,E(RNsKB",
+    "eQ1*&g8q[(d-.W%vr>[(=,Jw*0Y+m#mXu@&Ea#S#|}=c*l/0O+6yba)4(;G(y1+G#Nt/a#b7Oy+0(###6?)G)GxK;#/J62)7@lY'",
+    "d/YU%BB]S#}M|d,%LSm#f,UE(thaH*&mcG)afqI)m.r&#{*m.(wD$4Xi`$##MXQ+-`Ir[&XH`>/4,*E3u[S77lBh(%YJ%)%@2&](",
+    "O**m$ljwD("
 );

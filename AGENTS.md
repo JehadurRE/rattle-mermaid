@@ -15,7 +15,7 @@ build, visual PNG QA and benchmarks first).
   for f in tests/*.mmd examples/*.mmd; do ./build/rattle-mermaid "$f" -o "${f%.mmd}.svg"; done
   then review the diff before committing.
 - Never claim proved/verified builds unless a proved build actually ran.
-  Default/release builds are unproved. Current version: 0.7.0 (in development; latest published release v0.6.0: --proved verified by JR 21 Dec 2026, 23,098 lines, 2,068,120-byte binary, 167/167 tests, big221 1.77 ms median). A --proved
+  Default/release builds are unproved. Current version: 0.7.1 (in development; latest published release v0.7.0: --proved verified by JR 22 Dec 2026, 25,376 lines, 2.18 MiB binary, 204/204 tests, big221 1.52-1.64 ms median; v0.6.0 --proved verified by JR 21 Dec 2026, 23,098 lines, 2,068,120-byte binary, 167/167 tests, big221 1.77 ms median). A --proved
   build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
   19.63 s, 2.56 GiB peak RSS, 994,224-byte binary, main.verdict
   generated, on the 9,097-line 10-diagram codebase). A --proved build
@@ -45,7 +45,8 @@ build, visual PNG QA and benchmarks first).
   dummy centres become `Edge.waypoints`), `render` (SVG string,
   `svg_to_png` rasterizes our own SVG: scanline fill/stroke/markers/
   dash/opacity/transforms, embedded Latin+Bengali glyph outlines
-  (PNG_FONT, base-90 packed), fixed-Huffman DEFLATE PNG encoder;
+  (PNG_FONT, base-90 packed; Bengali conjunct ligatures at 0xF0000+
+  via png_bn_ligature table, stacked composition only as fallback), fixed-Huffman DEFLATE PNG encoder;
   `run_watch` polls input contents every 250ms, std::signal SIGINT
   exits 0),
   `curve` from init directive), `edge_points`, `edge_path`.

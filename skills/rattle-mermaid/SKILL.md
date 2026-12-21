@@ -7,7 +7,7 @@ description: Render Mermaid diagrams (.mmd) — 27 types incl. flowchart, sequen
 
 Convert Mermaid diagram source to a clean, responsive, self-contained SVG
 (or PNG, via the built-in pure-Rattle rasterizer — no Chromium) using a
-single small native binary (rattle-mermaid 0.7.0, in development; latest release v0.6.0). No Node, ~1 ms per
+single small native binary (rattle-mermaid 0.7.1, in development; latest release v0.7.0). No Node, ~1 ms per
 SVG render. Non-ASCII labels (e.g. Bangla, accented Latin) are supported
 in SVG and PNG (embedded glyph outlines; see README honest limits).
 
@@ -56,5 +56,5 @@ themeVariables/curve/look and `-c` config files.
 ## Limits
 
 Not all of Mermaid: layouts are Sugiyama heuristics, not dagre-exact;
-PNG text uses embedded Latin/Bengali glyph outlines with composed
-Bengali conjunct shaping and a monochrome emoji/symbol set. See README "Honest limits".
+PNG text uses embedded Latin/Bengali glyph outlines with real
+Noto Sans Bengali conjunct ligature shaping and a monochrome emoji/symbol set. See README "Honest limits".

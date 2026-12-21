@@ -40,7 +40,7 @@ done
 echo 'flowchart LR
     A --> B' | ./build/rattle-mermaid | grep -q '<svg' && echo "ok   stdin"
 ./build/rattle-mermaid --help | grep -q 'USAGE' && echo "ok   --help"
-./build/rattle-mermaid --version | grep -q '0.7.0' && echo "ok   --version"
+./build/rattle-mermaid --version | grep -q '0.7.1' && echo "ok   --version"
 
 # Regression: unsupported diagram types are rejected, non-zero, clear stderr
 if printf 'notARealDiagram\n    title Reach\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
@@ -533,7 +533,7 @@ cp build/rattle-mermaid "$fake_rel/rattle-mermaid-v9.9.9-x86_64-linux"
 install_dir=$(mktemp -d)
 if INSTALL_DIR="$install_dir/bin" RATTLE_MERMAID_VERSION=9.9.9 \
     RATTLE_MERMAID_BASE_URL="file://$fake_rel" sh install.sh > /dev/null 2>&1 \
-    && "$install_dir/bin/rattle-mermaid" --version | grep -q '0.7.0'; then
+    && "$install_dir/bin/rattle-mermaid" --version | grep -q '0.7.1'; then
     echo "ok   install.sh installs verified binary"
 else echo "FAIL install.sh install"; fail=1; fi
 printf '0000000000000000000000000000000000000000000000000000000000000000  rattle-mermaid-v9.9.9-x86_64-linux\n' \
@@ -705,6 +705,32 @@ if cmp -s /tmp/rm-hand.png /tmp/rm-plain.png; then
 elif cmp -s /tmp/rm-hand.png /tmp/rm-hand2.png; then
     echo "ok   png handDrawn wobble deterministic"
 else echo "FAIL png handDrawn not deterministic"; fail=1; fi
+
+# v0.7.1 PNG: real Noto Sans Bengali ligature outlines (not stacked
+# composition): conjuncts, matra attachment, specials, nukta, fallback.
+printf 'flowchart LR\n A[ক্ষ জ্ঞ ক্ত ন্ত স্ত] --> B[স্বাস্থ্য ব্যস্ত সত্য]\n' | ./build/rattle-mermaid --format png > /tmp/rm-lig.png
+printf 'flowchart LR\n A[ক্ষ জ্ঞ ক্ত ন্ত স্ত] --> B[স্বাস্থ্য ব্যস্ত সত্য]\n' | ./build/rattle-mermaid --format png > /tmp/rm-lig2.png
+printf 'flowchart LR\n A[ক্‌ষ জ্‌ঞ ক্‌ত ন্‌ত স্‌ত] --> B[স্‌বাস্‌থ্য ব্‌যস্‌ত সত্‌য]\n' | ./build/rattle-mermaid --format png > /tmp/rm-lig-halant.png
+if cmp -s /tmp/rm-lig.png /tmp/rm-lig-halant.png; then
+    echo "FAIL png ligature identical to explicit halant"; fail=1
+elif cmp -s /tmp/rm-lig.png /tmp/rm-lig2.png; then
+    echo "ok   png Bengali ligatures deterministic"
+else echo "FAIL png Bengali ligatures not deterministic"; fail=1; fi
+printf 'flowchart LR\n A[শান্তি ভক্তি বিদ্যুৎ হ্যাঁ] --> B[পরীক্ষা শিক্ষার্থী প্রোগ্রাম হুঁ]\n' | ./build/rattle-mermaid --format png > /tmp/rm-matra.png
+printf 'flowchart LR\n A[xxxx xxxx xxxx xx] --> B[xxxx xxxx xxxx xx]\n' | ./build/rattle-mermaid --format png > /tmp/rm-matra-ascii.png
+if cmp -s /tmp/rm-matra.png /tmp/rm-matra-ascii.png; then
+    echo "FAIL png Bengali matra words identical to ASCII"; fail=1
+else echo "ok   png Bengali matra attachment"; fi
+printf 'flowchart LR\n A[টি ঠি হু গুরু স্ত্রী] --> B[ড় ঢ় য় ক্রম কর্ম]\n' | ./build/rattle-mermaid --format png > /tmp/rm-special.png
+printf 'flowchart LR\n A[ট ঠ হ গুর স্‌ত্রী] --> B[ড ঢ য ক্‌রম কর্‌ম]\n' | ./build/rattle-mermaid --format png > /tmp/rm-special2.png
+if cmp -s /tmp/rm-special.png /tmp/rm-special2.png; then
+    echo "FAIL png Bengali specials/nukta identical to plain"; fail=1
+else echo "ok   png Bengali specials and nukta"; fi
+# Rare unmapped cluster (ঙ্খ) still renders via stacked fallback.
+printf 'flowchart LR\n A[ঙ্খ] --> B[ক]\n' | ./build/rattle-mermaid --format png > /tmp/rm-fallback.png
+if [ "$(png_magic /tmp/rm-fallback.png)" = "89504e470d0a1a0a" ]; then
+    echo "ok   png Bengali fallback cluster"
+else echo "FAIL png Bengali fallback cluster"; fail=1; fi
 
 # v0.7.0 --watch also watches the -c config file.
 watch_dir=$(mktemp -d)

@@ -7,8 +7,8 @@ dependencies, no browser, no Node, no JavaScript runtime.
 One small native binary reads a `.mmd` file (or stdin) and writes SVG/PNG to
 stdout (or a file). The whole renderer — parsers, layout engines, and SVG
 emitters for **twenty-seven diagram types** — is a single Rattle source file:
-[`src/main.rt`](src/main.rt). Current version: **0.7.0** (in development;
-latest published release is v0.6.0).
+[`src/main.rt`](src/main.rt). Current version: **0.7.1** (in development;
+latest published release is v0.7.0).
 
 ![Flowchart rendered by rattle-mermaid](examples/basic.svg)
 
@@ -29,8 +29,10 @@ v0.5.0 (20,176 lines) was verified by JR on 21 Dec 2026 (exit 0, zero
 proof errors, 36.4 s, 3.67 GiB peak RSS, 1,825,624-byte binary), and a
 `--proved` build of v0.6.0 (23,098 lines) was verified by JR on
 21 Dec 2026 (exit 0, zero proof errors, 2,068,120-byte binary,
-167/167 tests); default/release builds are unproved, and v0.7.0 has
-not had a `--proved` build yet.
+167/167 tests), and a `--proved` build of v0.7.0 (25,376 lines) was
+verified by JR on 22 Dec 2026 (exit 0, zero proof errors, 2.18 MiB
+binary, 204/204 tests); default/release builds are unproved, and
+v0.7.1 has not had a `--proved` build yet.
 
 ## Gallery — every supported diagram type
 
@@ -357,13 +359,17 @@ v0.6.0 (JR-verified 21 Dec 2026, `--proved` build): 23,098 lines,
 2,068,120-byte binary, 167/167 tests, `benchmarks/big221.mmd`
 cold-start median 1.77 ms (down from 5.6 ms at v0.5.0).
 
-v0.7.0 in development (25,138 lines): adaptive Sugiyama sweeps
-(barycenter + median + transpose, up to 24 sweeps keeping the best
-ordering) cut adjacent-layer crossings on the dense fixture
-(`tests/dense.mmd`, 45 nodes) from 245 (v0.6.0) to 215. Measured
-22 Dec 2026 on the build VM, `--release` build, median of 60 runs:
-`benchmarks/big221.mmd` 2.23 ms, `examples/basic.mmd` 0.68 ms.
-JR's `--proved` numbers for v0.7.0 will replace these at release time.
+v0.7.0 (JR-verified 22 Dec 2026, `--proved` build): 25,376 lines,
+2.18 MiB binary, 204/204 tests, `benchmarks/big221.mmd` cold-start
+median 1.52–1.64 ms (60 runs). Adaptive Sugiyama sweeps (barycenter
++ median + transpose, up to 24 sweeps keeping the best ordering)
+cut adjacent-layer crossings on the dense fixture
+(`tests/dense.mmd`, 45 nodes) from 245 (v0.6.0) to 215.
+
+v0.7.1 in development (26,226 lines): real Noto Sans Bengali
+conjunct ligature outlines in PNG (see below); default-build binary
+2,808,392 bytes (+90,248 vs v0.7.0's 2,718,144, same build flags).
+JR's `--proved` numbers for v0.7.1 will replace these at release time.
 
 ```bash
 time (for i in $(seq 1 100); do ./build/rattle-mermaid examples/basic.mmd > /dev/null; done)
@@ -379,7 +385,7 @@ classDef/linkStyle/click, nested subgraphs + subgraph edges, mmdc CLI
 flags, `--check --markdown` positions, pie percentages, UTF-8 in all
 27 types, markers, PNG export incl. Bengali conjunct/emoji/handDrawn,
 --watch incl. config reload, --adapt-user-colors, dense crossings,
-install.sh, docker.yml) — 198 checks, 0 FAIL at v0.7.0.
+install.sh, docker.yml) — 208 checks, 0 FAIL at v0.7.1.
 
 ```bash
 ./tests/run.sh
@@ -437,15 +443,17 @@ AGENTS.md                    notes for coding agents
   faces, eyes, speech, chart, locks, gear, wrench, folder, page,
   envelope, phone, suits, lightning; variation selectors/ZWJ/skin
   tones are skipped, so ZWJ sequences degrade to their base glyph),
-  with synthetic bold/italic. Bengali gets conjunct shaping composed
-  from the embedded outlines: common conjuncts (ক্ষ জ্ঞ ত্র শ্র ক্র প্র
-  ব্র দ্র গ্র ট্র ড্র ফ্র স্ক স্ত স্প ষ্ট ণ্ট ন্ত ন্দ ম্প ল্প র্ক র্গ
-  র্ত র্দ র্প র্ম র্ল র্শ র্ষ র্স হ্ম হ্ন হ্ল ত্ত দ্দ ব্ব শ্চ শ্ছ জ্জ
-  চ্চ and more) draw as stacked forms without a visible halant,
-  reph (র্) sits above the following cluster, ra-phala/ya-phala
-  shrink below/beside it, other virama clusters use half-forms, and
-  pre-base matras reorder. These are composed approximations, not
-  font ligatures. Codepoints outside the embedded + symbol set draw
+  with synthetic bold/italic. Bengali gets real ligature shaping:
+  HarfBuzz-shaped Noto Sans Bengali outlines for 189 conjunct,
+  ya-phala, ra-phala and reph clusters (ক্ষ জ্ঞ ক্ত ন্ত স্ত স্ব স্থ্য
+  প্র ক্র ত্র শ্র স্ত্র ক্ষ্ম and more) are embedded at codegen time
+  under synthetic codepoints, with per-cluster ি/ী variant glyphs
+  and font-exact ু/ূ/ৃ/ঁ mark positions, whole cluster+matra glyphs
+  where the font has them (টি হু ন্তু ষ্টি রু), and pre-base matra
+  reordering — so স্বাস্থ্য, ব্যস্ত, বিদ্যুৎ, হ্যাঁ and শিক্ষার্থী
+  render as native Bengali typography, full height, no shrunk
+  sub-glyphs. Rare unmapped clusters fall back to stacked
+  composition. Codepoints outside the embedded + symbol set draw
   as a hollow .notdef box in PNG; SVG output always carries the real
   text. The handDrawn look is reproduced in PNG as deterministic
   vertex wobble (hash of quantized coordinates; background
@@ -453,9 +461,11 @@ AGENTS.md                    notes for coding agents
 - `--watch` polls the input file and the `-c` config file contents
   every 250 ms; a broken config edit keeps the previous options.
 - Default/release builds are unproved; `--proved` builds of v0.3.0
-  (JR, 20 Dec 2026), v0.5.0 (21 Dec 2026) and v0.6.0 (21 Dec 2026,
-  23,098 lines, 2,068,120-byte binary, 167/167 tests) all exited 0
-  with zero proof errors. v0.7.0 has not had a `--proved` build yet.
+  (JR, 20 Dec 2026), v0.5.0 (21 Dec 2026), v0.6.0 (21 Dec 2026,
+  23,098 lines, 2,068,120-byte binary, 167/167 tests) and v0.7.0
+  (22 Dec 2026, 25,376 lines, 2.18 MiB binary, 204/204 tests) all
+  exited 0 with zero proof errors. v0.7.1 has not had a `--proved`
+  build yet.
 
 ## License
 

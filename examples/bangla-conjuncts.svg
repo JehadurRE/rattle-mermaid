@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 276 1328" width="100%" height="100%" role="img">
+<style>
+.node-shape{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
+.node-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.edge{stroke:#64748b;stroke-width:1.5;fill:none}
+.edge-thick{stroke:#334155;stroke-width:3;fill:none}
+.edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.edge-label-bg{fill:#ffffff;opacity:0.85}
+.group-box{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:6 4}
+.group-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="#64748b" stroke-width="1.8"/></marker><marker id="circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.6" fill="#ffffff" stroke="#64748b" stroke-width="1.6"/></marker></defs>
+<rect x="0" y="0" width="276" height="1328" fill="#ffffff"/>
+<line class="edge" x1="138" y1="72" x2="138" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="184" x2="138" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="296" x2="138" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="408" x2="138" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="520" x2="138" y2="584" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="632" x2="138" y2="696" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="744" x2="138" y2="808" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="856" x2="138" y2="920" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="968" x2="138" y2="1032" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="1080" x2="138" y2="1144" marker-end="url(#arrow)"/>
+<line class="edge" x1="138" y1="1192" x2="138" y2="1256" marker-end="url(#arrow)"/>
+<rect class="node-shape" x="68" y="24" width="140" height="48" rx="4"/>
+<text class="node-label" x="138" y="48">ক্ষমতা ও জ্ঞান</text>
+<rect class="node-shape" x="76" y="136" width="124" height="48" rx="4"/>
+<text class="node-label" x="138" y="160">রক্ত ও ভক্তি</text>
+<rect class="node-shape" x="68" y="248" width="140" height="48" rx="4"/>
+<text class="node-label" x="138" y="272">শান্তি ও অন্তর</text>
+<rect class="node-shape" x="60" y="360" width="156" height="48" rx="4"/>
+<text class="node-label" x="138" y="384">স্বাস্থ্য ও স্তর</text>
+<rect class="node-shape" x="80" y="472" width="116" height="48" rx="4"/>
+<text class="node-label" x="138" y="496">কর্ম ও ধর্ম</text>
+<rect class="node-shape" x="68" y="584" width="140" height="48" rx="4"/>
+<text class="node-label" x="138" y="608">পূর্ব ও অর্ধেক</text>
+<rect class="node-shape" x="56" y="696" width="164" height="48" rx="4"/>
+<text class="node-label" x="138" y="720">প্রোগ্রাম ও ক্রয়</text>
+<rect class="node-shape" x="72" y="808" width="132" height="48" rx="4"/>
+<text class="node-label" x="138" y="832">ব্যস্ত ও সত্য</text>
+<rect class="node-shape" x="28" y="920" width="220" height="48" rx="4"/>
+<text class="node-label" x="138" y="944">কী সিদ্ধান্ত? হ্যাঁ / না</text>
+<rect class="node-shape" x="68" y="1032" width="140" height="48" rx="4"/>
+<text class="node-label" x="138" y="1056">বিদ্যুৎ ও উৎসব</text>
+<rect class="node-shape" x="44" y="1144" width="188" height="48" rx="4"/>
+<text class="node-label" x="138" y="1168">পরীক্ষা ও শিক্ষার্থী</text>
+<rect class="node-shape" x="24" y="1256" width="228" height="48" rx="4"/>
+<text class="node-label" x="138" y="1280">হুঁ গুরু শুরু স্ত্রী ক্রম</text>
+</svg>

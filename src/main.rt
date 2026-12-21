@@ -1990,9 +1990,11 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
     // Keep non-members out of subgraph boxes, including the reserved
     // title header band on top of every (nested) group box, so titles
     // are never obscured and member/non-member boxes never overlap.
-    // Two passes: moving a node for one group can affect another.
+    // Three passes: moving a node for one group can affect another,
+    // and each pass ends with sibling-box separation (below), so the
+    // final state has disjoint sibling boxes.
     let mut keep_pass = 0usize;
-    while keep_pass < 2 {
+    while keep_pass < 3 {
         keep_pass += 1;
         let mut g = 0usize;
         while g < d.groups.len() {
@@ -2058,6 +2060,79 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
                 }
             }
             g += 1;
+        }
+        // Sibling subgraph boxes must never overlap. Keep-out above
+        // moves individual non-member nodes, but a later move of a
+        // group's own members can still leave two expanded boxes
+        // (padding + header band) overlapping, which collapsed or
+        // reversed subgraph-to-subgraph edges. Shift the whole later
+        // group (all member nodes) along the axis of least
+        // penetration until the boxes are separated by a minimum
+        // gap. Cousin groups are covered through their sibling
+        // ancestors, whose boxes contain them.
+        let mut ga = 0usize;
+        while ga < d.groups.len() {
+            let mut gb = ga + 1;
+            while gb < d.groups.len() {
+                if d.groups[ga].parent == d.groups[gb].parent {
+                    let a_box = group_box(d, ga);
+                    let b_box = group_box(d, gb);
+                    if let (Some(ab), Some(bb)) = (a_box, b_box) {
+                        let min_gap = 12.0;
+                        // Penetration on each axis (negative = gap).
+                        let pen_x = ab.2.min(bb.2) - ab.0.max(bb.0);
+                        let pen_y = ab.3.min(bb.3) - ab.1.max(bb.1);
+                        // Primary (flow) axis is x when horizontal.
+                        let (pen_primary, pen_cross) =
+                            if horizontal { (pen_x, pen_y) } else { (pen_y, pen_x) };
+                        if pen_primary > -min_gap + 0.01
+                            && pen_cross > -min_gap + 0.01
+                        {
+                            // Separate along the shallower axis: the
+                            // cross axis for stacked groups, the
+                            // primary axis for side-by-side groups.
+                            let cross_axis = pen_cross <= pen_primary;
+                            // Shifting along y is the cross axis when
+                            // horizontal and the primary axis when not.
+                            let shift_y = cross_axis == horizontal;
+                            let (a_c, b_c) = if shift_y {
+                                ((ab.1 + ab.3) / 2.0, (bb.1 + bb.3) / 2.0)
+                            } else {
+                                ((ab.0 + ab.2) / 2.0, (bb.0 + bb.2) / 2.0)
+                            };
+                            let mover = if b_c >= a_c { gb } else { ga };
+                            let (mover_box, other_box) =
+                                if mover == gb { (bb, ab) } else { (ab, bb) };
+                            let shift = if shift_y {
+                                other_box.3 + min_gap - mover_box.1
+                            } else {
+                                other_box.2 + min_gap - mover_box.0
+                            };
+                            if shift > 0.0 {
+                                let mut j5 = 0usize;
+                                while j5 < n {
+                                    if d.nodes[j5].group_anchor < 0
+                                        && group_is_ancestor(
+                                            &d.groups,
+                                            mover as i32,
+                                            d.nodes[j5].group,
+                                        )
+                                    {
+                                        if shift_y {
+                                            d.nodes[j5].y += shift;
+                                        } else {
+                                            d.nodes[j5].x += shift;
+                                        }
+                                    }
+                                    j5 += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                gb += 1;
+            }
+            ga += 1;
         }
     }
     // Keep-out moves may push nodes past the cross-axis margin (or the
@@ -2262,9 +2337,62 @@ fn perimeter_point(rect: (f64, f64, f64, f64), other: (f64, f64)) -> (f64, f64, 
 /// source box/node on the side facing the target, stub outward, jog,
 /// and enter the target perimeter. Never crosses interior nodes or
 /// terminates inside a target node the way a centre-to-centre line did.
+/// When the rects are separated, the facing sides are chosen from the
+/// separation axis (the larger gap), not from where each centre falls
+/// relative to the other rect: side-by-side sibling boxes whose
+/// centres sit outside each other's cross range otherwise picked a
+/// corner point and collapsed the edge to zero length.
 fn group_edge_points(src: (f64, f64, f64, f64), dst: (f64, f64, f64, f64)) -> Vec<(f64, f64)> {
     let sc = ((src.0 + src.2) / 2.0, (src.1 + src.3) / 2.0);
     let dc = ((dst.0 + dst.2) / 2.0, (dst.1 + dst.3) / 2.0);
+    // Separation on each axis (positive only when disjoint on it).
+    let gap_x = (dst.0 - src.2).max(src.0 - dst.2);
+    let gap_y = (dst.1 - src.3).max(src.1 - dst.3);
+    if gap_x > 0.0 && gap_x >= gap_y {
+        // Facing vertical sides. Align the shared coordinate to the
+        // smaller rect's centre, clamped into both sides' overlap.
+        let (sx, tx, snx, tnx) = if dst.0 >= src.2 {
+            (src.2, dst.0, 1.0, -1.0)
+        } else {
+            (src.0, dst.2, -1.0, 1.0)
+        };
+        let lo = (src.1 + 16.0).max(dst.1 + 16.0);
+        let hi = (src.3 - 16.0).min(dst.3 - 16.0);
+        let (sy, ty) = if lo <= hi {
+            let want = if src.3 - src.1 <= dst.3 - dst.1 { sc.1 } else { dc.1 };
+            let y = want.max(lo).min(hi);
+            (y, y)
+        } else {
+            (
+                dc.1.max(src.1 + 16.0).min((src.3 - 16.0).max(src.1 + 16.0)),
+                sc.1.max(dst.1 + 16.0).min((dst.3 - 16.0).max(dst.1 + 16.0)),
+            )
+        };
+        return group_edge_jog(sx, sy, snx, 0.0, tx, ty, tnx, 0.0, gap_x);
+    }
+    if gap_y > 0.0 {
+        // Facing horizontal sides, aligned the same way.
+        let (sy, ty, sny, tny) = if dst.1 >= src.3 {
+            (src.3, dst.1, 1.0, -1.0)
+        } else {
+            (src.1, dst.3, -1.0, 1.0)
+        };
+        let lo = (src.0 + 16.0).max(dst.0 + 16.0);
+        let hi = (src.2 - 16.0).min(dst.2 - 16.0);
+        let (sx, tx) = if lo <= hi {
+            let want = if src.2 - src.0 <= dst.2 - dst.0 { sc.0 } else { dc.0 };
+            let x = want.max(lo).min(hi);
+            (x, x)
+        } else {
+            (
+                dc.0.max(src.0 + 16.0).min((src.2 - 16.0).max(src.0 + 16.0)),
+                sc.0.max(dst.0 + 16.0).min((dst.2 - 16.0).max(dst.0 + 16.0)),
+            )
+        };
+        return group_edge_jog(sx, sy, 0.0, sny, tx, ty, 0.0, tny, gap_y);
+    }
+    // Overlapping rects (e.g. a node edge to its own group): fall back
+    // to nearest-perimeter routing.
     let (mut sx, mut sy, snx, sny) = perimeter_point(src, dc);
     let (mut tx, mut ty, tnx, tny) = perimeter_point(dst, sc);
     // Align exit/entry coordinates when the other point's projection
@@ -2294,10 +2422,32 @@ fn group_edge_points(src: (f64, f64, f64, f64), dst: (f64, f64, f64, f64)) -> Ve
         if tnx != 0.0 && sy > dst.1 + 8.0 && sy < dst.3 - 8.0 { ty = sy; }
         if snx != 0.0 && ty > src.1 + 8.0 && ty < src.3 - 8.0 { sy = ty; }
     }
-    if (sx - tx).abs() < 0.5 || (sy - ty).abs() < 0.5 {
+    group_edge_jog(sx, sy, snx, sny, tx, ty, tnx, tny, 36.0)
+}
+
+/// Finish a subgraph-endpoint edge from perimeter point (sx, sy) with
+/// outward normal (snx, sny) to (tx, ty) with normal (tnx, tny).
+/// Aligned points connect with one straight segment; otherwise stub
+/// outward (never past the midpoint of the facing gap), jog, and
+/// enter. Coincident points still jog, so the edge and its arrowhead
+/// stay visible instead of collapsing to zero length.
+fn group_edge_jog(
+    sx: f64,
+    sy: f64,
+    snx: f64,
+    sny: f64,
+    tx: f64,
+    ty: f64,
+    tnx: f64,
+    tny: f64,
+    gap: f64,
+) -> Vec<(f64, f64)> {
+    let aligned_x = (sx - tx).abs() < 0.5;
+    let aligned_y = (sy - ty).abs() < 0.5;
+    if aligned_x != aligned_y {
         return vec![(sx, sy), (tx, ty)];
     }
-    let stub = 18.0;
+    let stub = 18.0f64.min(gap / 2.0);
     let s2 = (sx + snx * stub, sy + sny * stub);
     let t2 = (tx + tnx * stub, ty + tny * stub);
     let jog = if snx == 0.0 { (s2.0, t2.1) } else { (t2.0, s2.1) };

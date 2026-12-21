@@ -363,6 +363,45 @@ if ./build/rattle-mermaid -i examples/basic.mmd -c /tmp/rm-bad-config.json > /de
 elif grep -q 'must be a string' /tmp/rm-err.txt; then echo "ok   non-string theme -c rejected"
 else echo "FAIL non-string theme -c error unclear"; fail=1; fi
 
+# Regression: sibling subgraph-to-subgraph edges (outer --> other) in
+# all four directions. The expanded sibling boxes used to overlap
+# (LR/RL: reversed upward arrow; TD/BT: zero-length edge). Assert the
+# boxes are separated by >= ~12px on one axis and the outer->other
+# edge is one straight segment from Outer's facing border to Other's
+# facing border with positive forward length (down in LR/RL, where
+# the groups stack; right in TD/BT, where they sit side by side).
+for dir in LR RL TD BT; do
+    sib_svg=$(printf 'flowchart %s\n A --> B\n B --> outer\n subgraph outer [Outer]\n  D --> E\n end\n subgraph other [Other]\n  G\n end\n outer --> other\n' "$dir" | ./build/rattle-mermaid)
+    sib_boxes=$(printf '%s' "$sib_svg" | sed -n 's/.*group-box".* x="\([0-9.-]*\)" y="\([0-9.-]*\)" width="\([0-9.-]*\)" height="\([0-9.-]*\)".*/\1 \2 \3 \4/p')
+    sib_edge=$(printf '%s' "$sib_svg" | sed -n 's/.*<path class="edge" d="M \([0-9.-]*\) \([0-9.-]*\) L \([0-9.-]*\) \([0-9.-]*\)".*/\1 \2 \3 \4/p' | tail -1)
+    # shellcheck disable=SC2086
+    set -- $sib_boxes $sib_edge
+    if [ "$#" -ne 12 ]; then
+        echo "FAIL sibling subgraph $dir (unparseable boxes/edge: $sib_boxes / $sib_edge)"
+        fail=1
+    elif awk -v dir="$dir" -v ox="$1" -v oy="$2" -v ow="$3" -v oh="$4" \
+            -v px="$5" -v py="$6" -v pw="$7" -v ph="$8" \
+            -v x1="$9" -v y1="${10}" -v x2="${11}" -v y2="${12}" '
+        function abs(v) { return v < 0 ? -v : v }
+        BEGIN {
+            separated = (px >= ox + ow + 11.9 || ox >= px + pw + 11.9 \
+                || py >= oy + oh + 11.9 || oy >= py + ph + 11.9)
+            if (dir == "LR" || dir == "RL") {
+                forward = (y2 > y1 && abs(x1 - x2) < 0.05 \
+                    && abs(y1 - (oy + oh)) < 0.05 && abs(y2 - py) < 0.05)
+            } else {
+                forward = (x2 > x1 && abs(y1 - y2) < 0.05 \
+                    && abs(x1 - (ox + ow)) < 0.05 && abs(x2 - px) < 0.05)
+            }
+            exit !(separated && forward)
+        }'; then
+        echo "ok   sibling subgraph edge $dir"
+    else
+        echo "FAIL sibling subgraph $dir (boxes: $sib_boxes; edge: $sib_edge)"
+        fail=1
+    fi
+done
+
 # Benchmark fixture renders
 ./build/rattle-mermaid benchmarks/big221.mmd | grep -q '<svg' && echo "ok   big221 benchmark fixture"
 

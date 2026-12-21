@@ -331,6 +331,38 @@ utf8_check zenuml 'zenuml
 ' গ্রাহক ওয়েব 'অর্ডার দাও'
 test -f action.yml && grep -q 'sha256sum -c' action.yml && echo "ok   action.yml checksum verify"
 
+
+# v0.5.0 QA fixes (JR): subgraph header/routing, dark treemap and
+# classDef contrast, strict -c JSON
+grep -q 'group-title" x="14" y="113">Outer' tests/parity.svg && echo "ok   subgraph title in header band"
+grep -q 'd="M 382 90 L 382 98"' tests/parity.svg && echo "ok   node-to-subgraph edge ends on perimeter"
+grep -q 'd="M 82 261.6 L 82 273.6"' tests/parity.svg && echo "ok   subgraph-to-subgraph edge perimeter routing"
+for th in dark github-dark; do
+  if ./build/rattle-mermaid --theme $th tests/treemap.mmd | grep -qiE '#dbeafe|#dcfce7|#fef3c7|#fce7f3|#e0e7ff|#ccfbf1|#eff6ff|#f0fdf4|#fffbeb|#fdf2f8|#eef2ff|#f0fdfa'; then
+    echo "FAIL dark treemap palette $th"; fail=1
+  else echo "ok   dark treemap palette $th"; fi
+  if ./build/rattle-mermaid --theme $th tests/parity.mmd | grep -qi '#7f1d1d'; then
+    echo "FAIL dark classDef contrast $th"; fail=1
+  else echo "ok   dark classDef contrast $th"; fi
+done
+./build/rattle-mermaid --theme github-dark tests/parity.mmd | grep -q 'node-label" style="fill:#e6edf3"' && echo "ok   github-dark classDef text adapted"
+./build/rattle-mermaid --theme dark tests/parity.mmd | grep -q 'node-label" style="fill:#e6e9f0"' && echo "ok   dark classDef text adapted"
+printf '{"theme": 42' > /tmp/rm-bad-config.json
+if ./build/rattle-mermaid -i examples/basic.mmd -c /tmp/rm-bad-config.json > /dev/null 2>/tmp/rm-err.txt; then
+    echo "FAIL malformed -c JSON accepted"; fail=1
+elif grep -q 'invalid JSON in config' /tmp/rm-err.txt; then echo "ok   malformed -c JSON rejected"
+else echo "FAIL malformed -c error unclear: $(cat /tmp/rm-err.txt)"; fail=1; fi
+printf 'plain text, not json' > /tmp/rm-bad-config.json
+if ./build/rattle-mermaid -i examples/basic.mmd -c /tmp/rm-bad-config.json > /dev/null 2>/tmp/rm-err.txt; then
+    echo "FAIL plain-text -c accepted"; fail=1
+elif grep -q 'invalid JSON in config' /tmp/rm-err.txt; then echo "ok   plain-text -c rejected"
+else echo "FAIL plain-text -c error unclear"; fail=1; fi
+printf '{"theme":42}' > /tmp/rm-bad-config.json
+if ./build/rattle-mermaid -i examples/basic.mmd -c /tmp/rm-bad-config.json > /dev/null 2>/tmp/rm-err.txt; then
+    echo "FAIL non-string theme -c accepted"; fail=1
+elif grep -q 'must be a string' /tmp/rm-err.txt; then echo "ok   non-string theme -c rejected"
+else echo "FAIL non-string theme -c error unclear"; fail=1; fi
+
 # Benchmark fixture renders
 ./build/rattle-mermaid benchmarks/big221.mmd | grep -q '<svg' && echo "ok   big221 benchmark fixture"
 

@@ -311,6 +311,150 @@ fn config_str(text: &str, key: &str) -> String {
     String::new()
 }
 
+
+
+/// True when `key` is absent or its first value is a JSON string
+/// (an empty string counts as a string, unlike config_str).
+fn config_key_string_ok(text: &str, key: &str) -> bool {
+    let pat = format!("\"{}\"", key);
+    if let Some(pos) = text.find(&pat) {
+        let rest = &text[pos + pat.len()..];
+        if let Some(c) = rest.find(':') {
+            return rest[c + 1..].trim_start().starts_with('"');
+        }
+        return false;
+    }
+    true
+}
+
+/// Strict JSON validation for -c/--configFile (mmdc rejects malformed
+/// config). Recursive descent over bytes, depth-bounded; returns the
+/// byte offset of the first error. Top level must be an object.
+fn json_skip_ws(b: &Vec<u8>, mut i: usize) -> usize {
+    while i < b.len() && (b[i] == b' ' || b[i] == b'\t' || b[i] == b'\n' || b[i] == b'\r') {
+        i += 1;
+    }
+    i
+}
+fn json_string(b: &Vec<u8>, mut i: usize) -> Result<usize, usize> {
+    // b[i] == '"'; returns index just past the closing quote.
+    i += 1;
+    while i < b.len() {
+        match b[i] {
+            b'"' => return Ok(i + 1),
+            b'\\' => {
+                i += 1;
+                if i >= b.len() { return Err(i); }
+                match b[i] {
+                    b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't' => { i += 1; }
+                    b'u' => {
+                        let mut k = 0usize;
+                        while k < 4 {
+                            i += 1;
+                            if i >= b.len() || !b[i].is_ascii_hexdigit() { return Err(i); }
+                            k += 1;
+                        }
+                        i += 1;
+                    }
+                    _ => return Err(i),
+                }
+            }
+            0..=31 => return Err(i),
+            _ => { i += 1; }
+        }
+    }
+    Err(i)
+}
+fn json_number(b: &Vec<u8>, mut i: usize) -> Result<usize, usize> {
+    if i < b.len() && b[i] == b'-' { i += 1; }
+    if i >= b.len() { return Err(i); }
+    if b[i] == b'0' {
+        i += 1;
+    } else if b[i].is_ascii_digit() {
+        while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+    } else {
+        return Err(i);
+    }
+    if i < b.len() && b[i] == b'.' {
+        i += 1;
+        if i >= b.len() || !b[i].is_ascii_digit() { return Err(i); }
+        while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        i += 1;
+        if i < b.len() && (b[i] == b'+' || b[i] == b'-') { i += 1; }
+        if i >= b.len() || !b[i].is_ascii_digit() { return Err(i); }
+        while i < b.len() && b[i].is_ascii_digit() { i += 1; }
+    }
+    Ok(i)
+}
+fn json_value(b: &Vec<u8>, i: usize, depth: usize) -> Result<usize, usize> {
+    if depth > 64 { return Err(i); }
+    let i = json_skip_ws(b, i);
+    if i >= b.len() { return Err(i); }
+    match b[i] {
+        b'{' => {
+            let mut j = json_skip_ws(b, i + 1);
+            if j < b.len() && b[j] == b'}' { return Ok(j + 1); }
+            loop {
+                j = json_skip_ws(b, j);
+                if j >= b.len() || b[j] != b'"' { return Err(j); }
+                j = json_string(b, j)?;
+                j = json_skip_ws(b, j);
+                if j >= b.len() || b[j] != b':' { return Err(j); }
+                j = json_value(b, j + 1, depth + 1)?;
+                j = json_skip_ws(b, j);
+                if j < b.len() && b[j] == b',' {
+                    j += 1;
+                } else if j < b.len() && b[j] == b'}' {
+                    return Ok(j + 1);
+                } else {
+                    return Err(j);
+                }
+            }
+        }
+        b'[' => {
+            let mut j = json_skip_ws(b, i + 1);
+            if j < b.len() && b[j] == b']' { return Ok(j + 1); }
+            loop {
+                j = json_value(b, j, depth + 1)?;
+                j = json_skip_ws(b, j);
+                if j < b.len() && b[j] == b',' {
+                    j += 1;
+                } else if j < b.len() && b[j] == b']' {
+                    return Ok(j + 1);
+                } else {
+                    return Err(j);
+                }
+            }
+        }
+        b'"' => json_string(b, i),
+        b't' => {
+            if b[i..].starts_with(b"true") { Ok(i + 4) } else { Err(i) }
+        }
+        b'f' => {
+            if b[i..].starts_with(b"false") { Ok(i + 5) } else { Err(i) }
+        }
+        b'n' => {
+            if b[i..].starts_with(b"null") { Ok(i + 4) } else { Err(i) }
+        }
+        _ => json_number(b, i),
+    }
+}
+fn validate_config_json(text: &str) -> Result<(), usize> {
+    let b: Vec<u8> = text.bytes().collect();
+    let start = json_skip_ws(&b, 0);
+    if start >= b.len() || b[start] != b'{' {
+        return Err(start);
+    }
+    let end = json_value(&b, start, 0)?;
+    let tail = json_skip_ws(&b, end);
+    if tail != b.len() {
+        return Err(tail);
+    }
+    Ok(())
+}
+
 /// mmdc -c/--configFile: theme, backgroundColor, themeVariables
 /// (primaryColor/primaryTextColor/lineColor/background), flowchart.curve.
 /// CLI flags given after -c override the config, as in mmdc.
@@ -322,6 +466,18 @@ fn apply_config_file(path: &str, opts: &mut CliOpts) {
             std::process::exit(1);
         }
     };
+    if let Err(at) = validate_config_json(&text) {
+        eprintln!("error: invalid JSON in config {} at byte {}", path, at);
+        std::process::exit(2);
+    }
+    // Known keys must be strings when present (e.g. {"theme": 42}).
+    for key in ["theme", "backgroundColor", "background", "primaryColor",
+                "primaryTextColor", "lineColor", "curve"] {
+        if !config_key_string_ok(&text, key) {
+            eprintln!("error: invalid config {}: \"{}\" must be a string", path, key);
+            std::process::exit(2);
+        }
+    }
     let theme = config_str(&text, "theme");
     if !theme.is_empty() { opts.theme = theme; }
     let bg = config_str(&text, "backgroundColor");
@@ -351,7 +507,7 @@ fn render_source(source: &str, opts: &CliOpts) -> Result<String, String> {
         if diagram.nodes.is_empty() {
             return Err("no diagram nodes found in input (unsupported diagram type?)".to_string());
         }
-        render(&diagram, &normalize_curve(&init.5))
+        render(&diagram, &normalize_curve(&init.5), &th)
     };
     let themed = apply_theme(&svg, &th, opts.transparent, &init);
     let bg = if opts.background.starts_with('#') {
@@ -554,6 +710,7 @@ fn apply_theme(svg: &str, theme: &str, transparent: bool, init: &(String, String
             ("#fce7f3", panel), ("#f7fee7", panel), ("#cffafe", panel),
             ("#c7d2fe", panel), ("#ffedd5", panel), ("#fefce8", panel),
             ("#fee2e2", panel), ("#faf5ff", panel),
+            ("#f0fdf4", panel), ("#f0fdfa", panel),
             // dark text tokens on those tints -> theme text
             ("#3730a3", text), ("#312e81", text), ("#4338ca", text),
             ("#713f12", text), ("#92400e", text), ("#b45309", text),
@@ -1830,51 +1987,117 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         d.edges[order_edge_idx[oe]].waypoints = pts;
         oe += 1;
     }
-    // Keep non-members out of subgraph boxes.
-    let mut g = 0usize;
-    while g < d.groups.len() {
-        let (mut min_c, mut max_c, mut min_a, mut max_a, mut any) =
-            (f64::MAX, f64::MIN, f64::MAX, f64::MIN, false);
-        for node in d.nodes.iter() {
-            if group_is_ancestor(&d.groups, g as i32, node.group) {
-                any = true;
-                let (c, a2, cs, asz) = if horizontal {
-                    (node.y, node.x, node.h, node.w)
-                } else {
-                    (node.x, node.y, node.w, node.h)
-                };
-                min_c = min_c.min(c - cs / 2.0);
-                max_c = max_c.max(c + cs / 2.0);
-                min_a = min_a.min(a2 - asz / 2.0);
-                max_a = max_a.max(a2 + asz / 2.0);
+    // Keep non-members out of subgraph boxes, including the reserved
+    // title header band on top of every (nested) group box, so titles
+    // are never obscured and member/non-member boxes never overlap.
+    // Two passes: moving a node for one group can affect another.
+    let mut keep_pass = 0usize;
+    while keep_pass < 2 {
+        keep_pass += 1;
+        let mut g = 0usize;
+        while g < d.groups.len() {
+            let (mut min_x, mut max_x, mut min_y, mut max_y, mut any) =
+                (f64::MAX, f64::MIN, f64::MAX, f64::MIN, false);
+            for node in d.nodes.iter() {
+                if node.group_anchor < 0
+                    && group_is_ancestor(&d.groups, g as i32, node.group)
+                {
+                    any = true;
+                    min_x = min_x.min(node.x - node.w / 2.0);
+                    max_x = max_x.max(node.x + node.w / 2.0);
+                    min_y = min_y.min(node.y - node.h / 2.0);
+                    max_y = max_y.max(node.y + node.h / 2.0);
+                }
             }
-        }
-        if any {
-            let pad = 16.0;
-            let mut j3 = 0usize;
-            while j3 < n {
-                if !group_is_ancestor(&d.groups, g as i32, d.nodes[j3].group) {
-                    let (c, a2, cs) = if horizontal {
-                        (d.nodes[j3].y, d.nodes[j3].x, d.nodes[j3].h)
-                    } else {
-                        (d.nodes[j3].x, d.nodes[j3].y, d.nodes[j3].w)
-                    };
-                    if c > min_c - pad && c < max_c + pad && a2 > min_a - pad - 14.0 && a2 < max_a + pad {
-                        let new_c = max_c + pad + cs / 2.0 + 12.0;
-                        if horizontal {
-                            d.nodes[j3].y = new_c;
-                        } else {
-                            d.nodes[j3].x = new_c;
+            if any {
+                // Same padding render() uses: 16 + 22 per nesting level
+                // below, plus a 20px title header band on top.
+                let mut depth_below = 0i32;
+                let mut gi = 0usize;
+                while gi < d.groups.len() {
+                    if gi != g && group_is_ancestor(&d.groups, g as i32, gi as i32) {
+                        let mut n2 = 0i32;
+                        let mut cur = gi as i32;
+                        while cur != g as i32 && cur >= 0 {
+                            n2 += 1;
+                            cur = d.groups[cur as usize].parent;
                         }
-                        if new_c + cs / 2.0 + margin > cross_total {
-                            cross_total = new_c + cs / 2.0 + margin;
+                        if n2 > depth_below { depth_below = n2; }
+                    }
+                    gi += 1;
+                }
+                let pad = 16.0 + depth_below as f64 * 22.0;
+                let (box_l, box_r) = (min_x - pad, max_x + pad);
+                let (box_t, box_b) = (min_y - pad - 20.0, max_y + pad);
+                let mut j3 = 0usize;
+                while j3 < n {
+                    let node = d.nodes[j3].clone();
+                    if node.group_anchor < 0
+                        && !group_is_ancestor(&d.groups, g as i32, node.group)
+                    {
+                        let (nl, nr) = (node.x - node.w / 2.0, node.x + node.w / 2.0);
+                        let (nt, nb) = (node.y - node.h / 2.0, node.y + node.h / 2.0);
+                        if nl < box_r && nr > box_l && nt < box_b && nb > box_t {
+                            // A node in another group needs room for its
+                            // own group padding + header too.
+                            let clear = if node.group >= 0 { 48.0 } else { 8.0 };
+                            if horizontal {
+                                if node.y < (box_t + box_b) / 2.0 {
+                                    d.nodes[j3].y = box_t - node.h / 2.0 - clear;
+                                } else {
+                                    d.nodes[j3].y = box_b + node.h / 2.0 + clear;
+                                }
+                            } else if node.x < (box_l + box_r) / 2.0 {
+                                d.nodes[j3].x = box_l - node.w / 2.0 - clear;
+                            } else {
+                                d.nodes[j3].x = box_r + node.w / 2.0 + clear;
+                            }
                         }
                     }
+                    j3 += 1;
                 }
-                j3 += 1;
+            }
+            g += 1;
+        }
+    }
+    // Keep-out moves may push nodes past the cross-axis margin (or the
+    // far edge): shift everything back inside and grow the canvas.
+    {
+        let mut min_cross = f64::MAX;
+        let mut max_cross = f64::MIN;
+        for node in d.nodes.iter() {
+            if node.group_anchor < 0 {
+                let (lo, hi) = if horizontal {
+                    (node.y - node.h / 2.0, node.y + node.h / 2.0)
+                } else {
+                    (node.x - node.w / 2.0, node.x + node.w / 2.0)
+                };
+                min_cross = min_cross.min(lo);
+                max_cross = max_cross.max(hi);
             }
         }
-        g += 1;
+        if min_cross < margin {
+            let shift = margin - min_cross;
+            let mut j4 = 0usize;
+            while j4 < n {
+                if horizontal {
+                    d.nodes[j4].y += shift;
+                } else {
+                    d.nodes[j4].x += shift;
+                }
+                j4 += 1;
+            }
+            for e in d.edges.iter_mut() {
+                for wp in e.waypoints.iter_mut() {
+                    if horizontal { wp.1 += shift; } else { wp.0 += shift; }
+                }
+            }
+            cross_total += shift;
+            max_cross += shift;
+        }
+        if max_cross + margin > cross_total {
+            cross_total = max_cross + margin;
+        }
     }
     // Reserve a side channel for back-edges.
     let mut back_lanes = 0usize;
@@ -1934,7 +2157,154 @@ fn fmt(n: f64) -> String {
     }
 }
 
-fn render(d: &Diagram, curve: &str) -> String {
+
+/// Relative luminance of a #rgb/#rrggbb colour, -1 when unparseable.
+fn color_luminance(c: &str) -> f64 {
+    let hex = c.trim().trim_start_matches('#');
+    let val = |t: &str| -> f64 {
+        i64::from_str_radix(t, 16).unwrap_or(0) as f64 / 255.0
+    };
+    let (r, g, b) = if hex.len() == 6 && hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        (val(&hex[0..2]), val(&hex[2..4]), val(&hex[4..6]))
+    } else if hex.len() == 3 && hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        (val(&hex[0..1].repeat(2)), val(&hex[1..2].repeat(2)), val(&hex[2..3].repeat(2)))
+    } else {
+        return -1.0;
+    };
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// Dark themes: an explicit light classDef/style fill becomes the dark
+/// panel, and an explicit dark text colour becomes the theme text, so
+/// the pair always keeps readable contrast (never dark-on-dark).
+fn adapt_dark_fill(fill: &str, panel: &str) -> String {
+    if !panel.is_empty() && color_luminance(fill) > 0.45 {
+        panel.to_string()
+    } else {
+        fill.to_string()
+    }
+}
+fn adapt_dark_text(color: &str, text: &str) -> String {
+    let lum = color_luminance(color);
+    if !text.is_empty() && lum >= 0.0 && lum < 0.35 {
+        text.to_string()
+    } else {
+        color.to_string()
+    }
+}
+
+/// Bounding box (left, top, right, bottom) of a subgraph: member bounds
+/// + 16px padding (+22 per nesting level below) + a reserved 20px
+/// title header band on top so child nodes never overlap the title.
+fn group_box(d: &Diagram, g: usize) -> Option<(f64, f64, f64, f64)> {
+    let (mut min_x, mut max_x, mut min_y, mut max_y, mut any) =
+        (f64::MAX, f64::MIN, f64::MAX, f64::MIN, false);
+    for node in d.nodes.iter() {
+        if node.group_anchor < 0 && group_is_ancestor(&d.groups, g as i32, node.group) {
+            any = true;
+            min_x = min_x.min(node.x - node.w / 2.0);
+            max_x = max_x.max(node.x + node.w / 2.0);
+            min_y = min_y.min(node.y - node.h / 2.0);
+            max_y = max_y.max(node.y + node.h / 2.0);
+        }
+    }
+    if !any {
+        return None;
+    }
+    let mut depth_below = 0i32;
+    let mut gi = 0usize;
+    while gi < d.groups.len() {
+        if gi != g && group_is_ancestor(&d.groups, g as i32, gi as i32) {
+            let mut n2 = 0i32;
+            let mut cur = gi as i32;
+            while cur != g as i32 && cur >= 0 {
+                n2 += 1;
+                cur = d.groups[cur as usize].parent;
+            }
+            if n2 > depth_below { depth_below = n2; }
+        }
+        gi += 1;
+    }
+    let pad = 16.0 + depth_below as f64 * 22.0;
+    Some((min_x - pad, min_y - pad - 20.0, max_x + pad, max_y + pad))
+}
+
+/// Point on a rect's perimeter facing `other`, plus the outward normal.
+/// The side is chosen by where the other centre sits relative to the
+/// rect (above -> top side, etc.), nearest side when it is inside.
+fn perimeter_point(rect: (f64, f64, f64, f64), other: (f64, f64)) -> (f64, f64, f64, f64) {
+    let (l, t, r, b) = rect;
+    let clamp_x = other.0.max(l + 16.0).min((r - 16.0).max(l + 16.0));
+    let clamp_y = other.1.max(t + 16.0).min((b - 16.0).max(t + 16.0));
+    if other.1 < t {
+        (clamp_x, t, 0.0, -1.0)
+    } else if other.1 > b {
+        (clamp_x, b, 0.0, 1.0)
+    } else if other.0 < l {
+        (l, clamp_y, -1.0, 0.0)
+    } else if other.0 > r {
+        (r, clamp_y, 1.0, 0.0)
+    } else {
+        let (dl, dr, dt, db) = (other.0 - l, r - other.0, other.1 - t, b - other.1);
+        if dt <= db && dt <= dl && dt <= dr {
+            (clamp_x, t, 0.0, -1.0)
+        } else if db <= dl && db <= dr {
+            (clamp_x, b, 0.0, 1.0)
+        } else if dl <= dr {
+            (l, clamp_y, -1.0, 0.0)
+        } else {
+            (r, clamp_y, 1.0, 0.0)
+        }
+    }
+}
+
+/// Orthogonal perimeter routing for subgraph-endpoint edges: exit the
+/// source box/node on the side facing the target, stub outward, jog,
+/// and enter the target perimeter. Never crosses interior nodes or
+/// terminates inside a target node the way a centre-to-centre line did.
+fn group_edge_points(src: (f64, f64, f64, f64), dst: (f64, f64, f64, f64)) -> Vec<(f64, f64)> {
+    let sc = ((src.0 + src.2) / 2.0, (src.1 + src.3) / 2.0);
+    let dc = ((dst.0 + dst.2) / 2.0, (dst.1 + dst.3) / 2.0);
+    let (mut sx, mut sy, snx, sny) = perimeter_point(src, dc);
+    let (mut tx, mut ty, tnx, tny) = perimeter_point(dst, sc);
+    // Align exit/entry coordinates when the other point's projection
+    // falls inside this rect, so facing sides connect with one straight
+    // segment instead of a stub that backtracks across the header band.
+    // Facing vertical/horizontal sides share the smaller rect's centre
+    // coordinate, clamped into the overlap of both sides.
+    if sny != 0.0 && tny != 0.0 {
+        let lo = (src.0 + 16.0).max(dst.0 + 16.0);
+        let hi = (src.2 - 16.0).min(dst.2 - 16.0);
+        if lo <= hi {
+            let want = if src.2 - src.0 <= dst.2 - dst.0 { sc.0 } else { dc.0 };
+            sx = want.max(lo).min(hi);
+            tx = sx;
+        }
+    } else if snx != 0.0 && tnx != 0.0 {
+        let lo = (src.1 + 16.0).max(dst.1 + 16.0);
+        let hi = (src.3 - 16.0).min(dst.3 - 16.0);
+        if lo <= hi {
+            let want = if src.3 - src.1 <= dst.3 - dst.1 { sc.1 } else { dc.1 };
+            sy = want.max(lo).min(hi);
+            ty = sy;
+        }
+    } else {
+        if tny != 0.0 && sx > dst.0 + 8.0 && sx < dst.2 - 8.0 { tx = sx; }
+        if sny != 0.0 && tx > src.0 + 8.0 && tx < src.2 - 8.0 { sx = tx; }
+        if tnx != 0.0 && sy > dst.1 + 8.0 && sy < dst.3 - 8.0 { ty = sy; }
+        if snx != 0.0 && ty > src.1 + 8.0 && ty < src.3 - 8.0 { sy = ty; }
+    }
+    if (sx - tx).abs() < 0.5 || (sy - ty).abs() < 0.5 {
+        return vec![(sx, sy), (tx, ty)];
+    }
+    let stub = 18.0;
+    let s2 = (sx + snx * stub, sy + sny * stub);
+    let t2 = (tx + tnx * stub, ty + tny * stub);
+    let jog = if snx == 0.0 { (s2.0, t2.1) } else { (t2.0, s2.1) };
+    vec![(sx, sy), s2, jog, t2, (tx, ty)]
+}
+
+fn render(d: &Diagram, curve: &str, theme: &str) -> String {
     let mut d = Diagram {
         direction: d.direction.clone(),
         nodes: d.nodes.clone(),
@@ -1944,27 +2314,35 @@ fn render(d: &Diagram, curve: &str) -> String {
         link_styles: d.link_styles.clone(),
     };
     let (width, height) = layout(&mut d);
-    // Nested group boxes pad outward beyond layout bounds; widen viewBox.
-    let mut nest_extra = 0.0f64;
-    for g in d.groups.iter() {
-        let mut depth = 0i32;
-        let mut cur = g.parent;
-        while cur >= 0 {
-            depth += 1;
-            cur = d.groups[cur as usize].parent;
+    // Dark themes adapt explicit classDef/style colours for contrast.
+    let (dark_panel, dark_text) = match theme {
+        "dark" => ("#2a3040", "#e6e9f0"),
+        "github-dark" => ("#161b22", "#e6edf3"),
+        _ => ("", ""),
+    };
+    // Group boxes pad outward beyond layout bounds; widen viewBox to fit.
+    let mut group_boxes: Vec<Option<(f64, f64, f64, f64)>> = Vec::new();
+    let (mut view_l, mut view_t) = (0.0f64, 0.0f64);
+    let (mut view_r, mut view_b) = (width, height);
+    let mut gb = 0usize;
+    while gb < d.groups.len() {
+        let bx = group_box(&d, gb);
+        if let Some((l, t, r, b)) = bx {
+            view_l = view_l.min(l - 8.0);
+            view_t = view_t.min(t - 8.0);
+            view_r = view_r.max(r + 8.0);
+            view_b = view_b.max(b + 8.0);
         }
-        let extra = depth as f64 * 22.0;
-        if extra > nest_extra {
-            nest_extra = extra;
-        }
+        group_boxes.push(bx);
+        gb += 1;
     }
     let mut svg = String::new();
     svg.push_str(&format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\" width=\"100%\" height=\"100%\" role=\"img\">\n",
-        fmt(-nest_extra),
-        fmt(-nest_extra),
-        fmt(width + nest_extra * 2.0),
-        fmt(height + nest_extra * 2.0)
+        fmt(view_l),
+        fmt(view_t),
+        fmt(view_r - view_l),
+        fmt(view_b - view_t)
     ));
     svg.push_str("<style>\n");
     svg.push_str(".node-shape{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}\n");
@@ -1983,10 +2361,10 @@ fn render(d: &Diagram, curve: &str) -> String {
     svg.push_str("</defs>\n");
     svg.push_str(&format!(
         "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
-        fmt(-nest_extra),
-        fmt(-nest_extra),
-        fmt(width + nest_extra * 2.0),
-        fmt(height + nest_extra * 2.0)
+        fmt(view_l),
+        fmt(view_t),
+        fmt(view_r - view_l),
+        fmt(view_b - view_t)
     ));
 
     // Groups (subgraphs) behind everything, parents before children
@@ -2013,38 +2391,11 @@ fn render(d: &Diagram, curve: &str) -> String {
     while go < group_order.len() {
         let g = group_order[go];
         go += 1;
-        let mut min_x = f64::MAX;
-        let mut min_y = f64::MAX;
-        let mut max_x = f64::MIN;
-        let mut max_y = f64::MIN;
-        let mut any = false;
-        for node in d.nodes.iter() {
-            if group_is_ancestor(&d.groups, g as i32, node.group) {
-                any = true;
-                min_x = min_x.min(node.x - node.w / 2.0);
-                max_x = max_x.max(node.x + node.w / 2.0);
-                min_y = min_y.min(node.y - node.h / 2.0);
-                max_y = max_y.max(node.y + node.h / 2.0);
-            }
-        }
-        if any {
-            let mut depth_below = 0i32;
-            {
-                let mut gi = 0usize;
-                while gi < d.groups.len() {
-                    if gi != g && group_is_ancestor(&d.groups, g as i32, gi as i32) {
-                        let mut n = 0i32;
-                        let mut cur = gi as i32;
-                        while cur != g as i32 && cur >= 0 { n += 1; cur = d.groups[cur as usize].parent; }
-                        if n > depth_below { depth_below = n; }
-                    }
-                    gi += 1;
-                }
-            }
-            let pad = 16.0 + depth_below as f64 * 22.0;
+        if let Some((box_l, box_t, box_r, box_b)) = group_boxes[g] {
+            let gfill = adapt_dark_fill(&d.groups[g].fill, dark_panel);
             let gstyle = {
                 let mut st = String::new();
-                if !d.groups[g].fill.is_empty() { st.push_str(&format!("fill:{};", esc(&d.groups[g].fill))); }
+                if !gfill.is_empty() { st.push_str(&format!("fill:{};", esc(&gfill))); }
                 if !d.groups[g].stroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&d.groups[g].stroke))); }
                 if !d.groups[g].stroke_width.is_empty() { st.push_str(&format!("stroke-width:{};", esc(&d.groups[g].stroke_width))); }
                 if !d.groups[g].dash.is_empty() { st.push_str(&format!("stroke-dasharray:{};", esc(&d.groups[g].dash))); }
@@ -2053,21 +2404,23 @@ fn render(d: &Diagram, curve: &str) -> String {
             svg.push_str(&format!(
                 "<rect class=\"group-box\"{} x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"8\"/>\n",
                 gstyle,
-                fmt(min_x - pad),
-                fmt(min_y - pad - 14.0),
-                fmt(max_x - min_x + pad * 2.0),
-                fmt(max_y - min_y + pad * 2.0 + 14.0)
+                fmt(box_l),
+                fmt(box_t),
+                fmt(box_r - box_l),
+                fmt(box_b - box_t)
             ));
-            let title_style = if d.groups[g].color.is_empty() {
+            // Title sits in the reserved 20px header band.
+            let gcolor = adapt_dark_text(&d.groups[g].color, dark_text);
+            let title_style = if gcolor.is_empty() {
                 String::new()
             } else {
-                format!(" style=\"fill:{}\"", esc(&d.groups[g].color))
+                format!(" style=\"fill:{}\"", esc(&gcolor))
             };
             svg.push_str(&format!(
                 "<text class=\"group-title\"{} x=\"{}\" y=\"{}\">{}</text>\n",
                 title_style,
-                fmt(min_x - pad + 8.0),
-                fmt(min_y - pad - 2.0),
+                fmt(box_l + 8.0),
+                fmt(box_t + 15.0),
                 esc(&d.groups[g].title)
             ));
         }
@@ -2080,29 +2433,14 @@ fn render(d: &Diagram, curve: &str) -> String {
     for edge in d.edges.iter() {
         let mut a = d.nodes[edge.from].clone();
         let mut b = d.nodes[edge.to].clone();
-        // Subgraph anchors pin to their group box.
+        // Subgraph anchors pin to their exact group box (incl. header).
         for end in [&mut a, &mut b] {
             if end.group_anchor >= 0 {
-                let g = end.group_anchor;
-                let (mut mnx, mut mny, mut mxx, mut mxy) =
-                    (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-                let mut any = false;
-                for node in d.nodes.iter() {
-                    if node.group_anchor < 0
-                        && group_is_ancestor(&d.groups, g, node.group)
-                    {
-                        any = true;
-                        mnx = mnx.min(node.x - node.w / 2.0);
-                        mxx = mxx.max(node.x + node.w / 2.0);
-                        mny = mny.min(node.y - node.h / 2.0);
-                        mxy = mxy.max(node.y + node.h / 2.0);
-                    }
-                }
-                if any {
-                    end.x = (mnx + mxx) / 2.0;
-                    end.y = (mny + mxy) / 2.0;
-                    end.w = (mxx - mnx + 32.0).max(40.0);
-                    end.h = (mxy - mny + 46.0).max(40.0);
+                if let Some((l, t, r, b2)) = group_boxes[end.group_anchor as usize] {
+                    end.x = (l + r) / 2.0;
+                    end.y = (t + b2) / 2.0;
+                    end.w = r - l;
+                    end.h = b2 - t;
                 }
             }
         }
@@ -2159,6 +2497,22 @@ fn render(d: &Diagram, curve: &str) -> String {
             ));
             label_x = a.x + a.w / 2.0 + r * 1.4;
             label_y = a.y;
+        } else if a.group_anchor >= 0 || b.group_anchor >= 0 {
+            // Subgraph-endpoint edge: orthogonal perimeter routing.
+            let src = (a.x - a.w / 2.0, a.y - a.h / 2.0, a.x + a.w / 2.0, a.y + a.h / 2.0);
+            let dst = (b.x - b.w / 2.0, b.y - b.h / 2.0, b.x + b.w / 2.0, b.y + b.h / 2.0);
+            let pts = group_edge_points(src, dst);
+            svg.push_str(&format!(
+                "<path class=\"{}\"{}{} d=\"{}\"{}{}/>\n",
+                class,
+                dash, estyle,
+                edge_path(&pts, "linear", horizontal),
+                marker_end,
+                marker_start
+            ));
+            let (lx, ly) = polyline_midpoint(&pts);
+            label_x = lx;
+            label_y = ly;
         } else if edge.back_edge {
             // Route around the cross-axis side, clear of all nodes.
             let mut max_cross = 0.0f64;
@@ -2287,7 +2641,7 @@ fn render(d: &Diagram, curve: &str) -> String {
             }
         }
         if !edge.label.is_empty() {
-            edge_labels.push((edge.label.clone(), label_x, label_y, edge.color.clone()));
+            edge_labels.push((edge.label.clone(), label_x, label_y, adapt_dark_text(&edge.color, dark_text)));
         }
     }
     // Edge labels with collision avoidance against node boxes and
@@ -2379,6 +2733,8 @@ fn render(d: &Diagram, curve: &str) -> String {
                 // own fills remaining gaps. Explicit style already set.
             }
         }
+        nfill = adapt_dark_fill(&nfill, dark_panel);
+        ncolor = adapt_dark_text(&ncolor, dark_text);
         let shape_style = {
             let mut st = String::new();
             if !nfill.is_empty() { st.push_str(&format!("fill:{};", esc(&nfill))); }

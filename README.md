@@ -324,7 +324,7 @@ twenty-three diagram types) must render byte-identically to its committed
 `tests/*.svg`, plus regression checks (unsupported types rejected,
 classDef/linkStyle/click, nested subgraphs + subgraph edges, mmdc CLI
 flags, `--check --markdown` positions, pie percentages, UTF-8 in all
-23 types, markers) — 126 checks, 0 FAIL at v0.5.0 development.
+23 types, markers) — 138 checks, 0 FAIL at v0.5.0 development.
 
 ```bash
 ./tests/run.sh
@@ -339,7 +339,7 @@ flags, `--check --markdown` positions, pie percentages, UTF-8 in all
 ## Project layout
 
 ```
-src/main.rt                  the whole renderer, 100% Rattle (19,670 lines)
+src/main.rt                  the whole renderer, 100% Rattle (20,026 lines)
 action.yml                   composite GitHub Action (pinned binary + SHA-256)
 Dockerfile                   FROM scratch image packaging the static binary
 examples/*.mmd, *.svg        example inputs and their rendered output

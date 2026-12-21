@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 466" width="100%" height="100%" role="img">
+<style>
+.rd-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;font-weight:700;fill:#1e1b4b;text-anchor:middle}
+.rd-axis{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#1e293b;text-anchor:middle;dominant-baseline:central}
+.rd-legend{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#1e293b}
+</style>
+<rect x="0" y="0" width="460" height="466" fill="#ffffff"/>
+<text class="rd-title" x="230" y="34">Skills</text>
+<polygon points="230,216 258.5,236.7 247.6,270.3 212.4,270.3 201.5,236.7" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+<polygon points="230,186 287.1,227.5 265.3,294.5 194.7,294.5 172.9,227.5" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+<polygon points="230,156 315.6,218.2 282.9,318.8 177.1,318.8 144.4,218.2" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+<polygon points="230,126 344.1,208.9 300.5,343.1 159.5,343.1 115.9,208.9" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+<polygon points="230,96 372.7,199.6 318.2,367.4 141.8,367.4 87.3,199.6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+<line x1="230" y1="246" x2="230" y2="96" stroke="#cbd5e1" stroke-width="1"/>
+<text class="rd-axis" x="230" y="72">Speed</text>
+<line x1="230" y1="246" x2="372.7" y2="199.6" stroke="#cbd5e1" stroke-width="1"/>
+<text class="rd-axis" x="395.5" y="192.2">Power</text>
+<line x1="230" y1="246" x2="318.2" y2="367.4" stroke="#cbd5e1" stroke-width="1"/>
+<text class="rd-axis" x="332.3" y="386.8">Range</text>
+<line x1="230" y1="246" x2="141.8" y2="367.4" stroke="#cbd5e1" stroke-width="1"/>
+<text class="rd-axis" x="127.7" y="386.8">Stealth</text>
+<line x1="230" y1="246" x2="87.3" y2="199.6" stroke="#cbd5e1" stroke-width="1"/>
+<text class="rd-axis" x="64.5" y="192.2">Cost</text>
+<polygon points="230,126 315.6,218.2 318.2,367.4 194.7,294.5 144.4,218.2" fill="#4f46e5" fill-opacity="0.22" stroke="#4f46e5" stroke-width="2"/>
+<circle cx="230" cy="126" r="3.2" fill="#4f46e5"/>
+<circle cx="315.6" cy="218.2" r="3.2" fill="#4f46e5"/>
+<circle cx="318.2" cy="367.4" r="3.2" fill="#4f46e5"/>
+<circle cx="194.7" cy="294.5" r="3.2" fill="#4f46e5"/>
+<circle cx="144.4" cy="218.2" r="3.2" fill="#4f46e5"/>
+<rect x="30" y="437" width="14" height="14" rx="3" fill="#4f46e5" fill-opacity="0.35" stroke="#4f46e5"/>
+<text class="rd-legend" x="50" y="448">Alpha</text>
+<polygon points="230,186 372.7,199.6 282.9,318.8 159.5,343.1 115.9,208.9" fill="#dc2626" fill-opacity="0.22" stroke="#dc2626" stroke-width="2"/>
+<circle cx="230" cy="186" r="3.2" fill="#dc2626"/>
+<circle cx="372.7" cy="199.6" r="3.2" fill="#dc2626"/>
+<circle cx="282.9" cy="318.8" r="3.2" fill="#dc2626"/>
+<circle cx="159.5" cy="343.1" r="3.2" fill="#dc2626"/>
+<circle cx="115.9" cy="208.9" r="3.2" fill="#dc2626"/>
+<rect x="160" y="437" width="14" height="14" rx="3" fill="#dc2626" fill-opacity="0.35" stroke="#dc2626"/>
+<text class="rd-legend" x="180" y="448">Beta</text>
+</svg>

@@ -1,0 +1,22 @@
+flowchart LR
+    classDef hot fill:#fee2e2,stroke:#dc2626,color:#7f1d1d,stroke-width:3,stroke-dasharray:5 3
+    classDef default fill:#fef9c3,stroke:#a16207
+    A["`**Bold** start<br/>second line`"]:::hot --> B[Middle]
+    B --> C[End]
+    class C hot
+    style B fill:#dbeafe,stroke:#2563eb,stroke-width:2
+    linkStyle 0 stroke:#dc2626,stroke-width:4,color:#7f1d1d
+    linkStyle default stroke-dasharray:2 2
+    click A "https://example.com/docs" "Open docs"
+    subgraph outer [Outer]
+        D[Deep] --> E[Deeper]
+        subgraph inner [Inner]
+            F[Core]
+        end
+        E --> F
+    end
+    subgraph other [Other]
+        G[Side]
+    end
+    C --> outer
+    outer --> other

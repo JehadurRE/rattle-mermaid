@@ -1,0 +1,107 @@
+name: rattle-mermaid
+description: >-
+  Render or validate Mermaid diagrams in CI with one static binary —
+  no Node.js, no Chromium. Downloads a pinned release and verifies its
+  SHA-256 checksum before running.
+author: JehadurRE
+branding:
+  icon: git-branch
+  color: purple
+
+inputs:
+  version:
+    description: Pinned rattle-mermaid release tag to download
+    required: false
+    default: v0.4.0
+  input:
+    description: Mermaid .mmd file to render (or Markdown file with markdown=true)
+    required: true
+  output:
+    description: SVG output file (render mode; default <input>.svg)
+    required: false
+    default: ""
+  theme:
+    description: "Theme: default, dark, forest, neutral, github-light, github-dark"
+    required: false
+    default: ""
+  background:
+    description: "Background: transparent or #hex"
+    required: false
+    default: ""
+  check:
+    description: Validate only (CI lint) instead of rendering
+    required: false
+    default: "false"
+  markdown:
+    description: Treat input as Markdown and render every mermaid fence
+    required: false
+    default: "false"
+  out-dir:
+    description: Output directory for markdown mode
+    required: false
+    default: "."
+  args:
+    description: Extra CLI arguments passed through (e.g. "-w 800 -s 2")
+    required: false
+    default: ""
+
+outputs:
+  output:
+    description: Path of the rendered SVG (render mode)
+    value: ${{ steps.run.outputs.output }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download pinned rattle-mermaid and verify SHA-256
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        base="https://github.com/JehadurRE/rattle-mermaid/releases/download/${VERSION}"
+        asset="rattle-mermaid-${VERSION}-x86_64-linux"
+        dir="${RUNNER_TEMP}/rattle-mermaid"
+        mkdir -p "$dir"
+        curl -fsSL -o "$dir/$asset" "$base/$asset"
+        curl -fsSL -o "$dir/SHA256SUMS.txt" "$base/SHA256SUMS.txt"
+        cd "$dir"
+        grep " ${asset}\$" SHA256SUMS.txt | sha256sum -c -
+        chmod +x "$asset"
+        echo "RATTLE_MERMAID=$dir/$asset" >> "$GITHUB_ENV"
+        "./$asset" --version
+
+    - name: Render or check diagram
+      id: run
+      shell: bash
+      env:
+        INPUT: ${{ inputs.input }}
+        OUTPUT: ${{ inputs.output }}
+        THEME: ${{ inputs.theme }}
+        BACKGROUND: ${{ inputs.background }}
+        CHECK: ${{ inputs.check }}
+        MARKDOWN: ${{ inputs.markdown }}
+        OUT_DIR: ${{ inputs.out-dir }}
+        EXTRA_ARGS: ${{ inputs.args }}
+      run: |
+        set -euo pipefail
+        cmd=("$RATTLE_MERMAID")
+        [ -n "$THEME" ] && cmd+=(-t "$THEME")
+        [ -n "$BACKGROUND" ] && cmd+=(-b "$BACKGROUND")
+        # shellcheck disable=SC2206
+        [ -n "$EXTRA_ARGS" ] && cmd+=($EXTRA_ARGS)
+        if [ "$MARKDOWN" = "true" ]; then
+          [ "$CHECK" = "true" ] && cmd+=(--check)
+          cmd+=(--markdown "$INPUT" --out-dir "$OUT_DIR")
+          "${cmd[@]}"
+        elif [ "$CHECK" = "true" ]; then
+          cmd+=(--check -i "$INPUT")
+          "${cmd[@]}"
+          echo "rattle-mermaid: $INPUT is valid"
+        else
+          out="${OUTPUT:-${INPUT%.mmd}.svg}"
+          cmd+=(-i "$INPUT" -o "$out")
+          "${cmd[@]}"
+          echo "output=$out" >> "$GITHUB_OUTPUT"
+          echo "rattle-mermaid: rendered $INPUT -> $out"
+        fi

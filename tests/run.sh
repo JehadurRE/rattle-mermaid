@@ -40,7 +40,7 @@ done
 echo 'flowchart LR
     A --> B' | ./build/rattle-mermaid | grep -q '<svg' && echo "ok   stdin"
 ./build/rattle-mermaid --help | grep -q 'USAGE' && echo "ok   --help"
-./build/rattle-mermaid --version | grep -q '0.4.0' && echo "ok   --version"
+./build/rattle-mermaid --version | grep -q '0.5.0' && echo "ok   --version"
 
 # Regression: unsupported diagram types are rejected, non-zero, clear stderr
 if printf 'notARealDiagram\n    title Reach\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
@@ -52,12 +52,12 @@ else
     echo "FAIL unsupported error message unclear"
     fail=1
 fi
-for kind in sequenceDiagram classDiagram stateDiagram-v2 erDiagram pie gantt gitGraph mindmap timeline journey quadrantChart xychart-beta sankey-beta kanban block-beta C4Context requirementDiagram packet-beta architecture-beta; do
+for kind in sequenceDiagram classDiagram stateDiagram-v2 erDiagram pie gantt gitGraph mindmap timeline journey quadrantChart xychart-beta sankey-beta kanban block-beta C4Context requirementDiagram packet-beta architecture-beta radar-beta treemap-beta zenuml; do
     if printf '%s\n' "$kind" | ./build/rattle-mermaid > /dev/null 2>&1; then
         : # header-only may render or error; dispatch must not say unsupported
     fi
 done
-echo "ok   v0.4.0 diagram types dispatched"
+echo "ok   v0.5.0 diagram types dispatched"
 grep -q 'fee2e2' tests/styled.svg && echo "ok   classDef fill"
 grep -q 'Outer System' tests/styled.svg && grep -q 'Inner Core' tests/styled.svg && echo "ok   nested subgraph"
 grep -q '77.2%' tests/pie.svg && echo "ok   pie percent"
@@ -273,6 +273,63 @@ echo 'flowchart LR
 ./build/rattle-mermaid examples/class.mmd > /tmp/rm-det1.svg
 ./build/rattle-mermaid examples/class.mmd > /tmp/rm-det2.svg
 cmp -s /tmp/rm-det1.svg /tmp/rm-det2.svg && echo "ok   determinism byte-identical"
+
+# v0.5.0 mmdc CLI parity: -i/-t/-b/-w/-H/-s/-c, --check --markdown
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-mmdc.svg && grep -q '<svg' /tmp/rm-mmdc.svg && echo "ok   mmdc -i/-o"
+./build/rattle-mermaid -i examples/basic.mmd -t dark | grep -q '1f2430' && echo "ok   mmdc -t dark"
+./build/rattle-mermaid -i examples/basic.mmd -b transparent | grep -qv 'fill="#ffffff"' && echo "ok   mmdc -b transparent"
+./build/rattle-mermaid -i examples/basic.mmd -b '#112233' | grep -q '#112233' && echo "ok   mmdc -b hex"
+./build/rattle-mermaid -i examples/basic.mmd -w 800 | grep -q 'width="800"' && echo "ok   mmdc -w"
+./build/rattle-mermaid -i examples/basic.mmd -H 600 | grep -q 'height="600"' && echo "ok   mmdc -H"
+./build/rattle-mermaid -i examples/basic.mmd -w 400 -H 300 | grep -q 'width="400" height="300"' && echo "ok   mmdc -w -H"
+scaled=$(./build/rattle-mermaid -i examples/basic.mmd -s 2 | head -1)
+case "$scaled" in *'width="100%"'*) echo "FAIL mmdc -s scale"; fail=1;; *) echo "ok   mmdc -s scale";; esac
+printf '{"theme":"forest","themeVariables":{"primaryColor":"#123456"},"flowchart":{"curve":"step"}}' > /tmp/rm-config.json
+./build/rattle-mermaid -i examples/basic.mmd -c /tmp/rm-config.json | grep -q '#123456' && echo "ok   mmdc -c configFile"
+./build/rattle-mermaid --input=examples/basic.mmd --theme=dark --backgroundColor=transparent | grep -q '1f2430' && echo "ok   mmdc long = forms"
+md2=$(mktemp -d)
+printf '# Doc\n\n```mermaid\nflowchart LR\n A --> B\n```\n' > "$md2/ok.md"
+./build/rattle-mermaid --check --markdown "$md2/ok.md" && echo "ok   --check --markdown valid"
+printf '# Doc\n\ntext\n\n```mermaid\nnotARealDiagram\n```\n' > "$md2/bad.md"
+if ./build/rattle-mermaid --check --markdown "$md2/bad.md" 2>/tmp/rm-err.txt; then
+    echo "FAIL --check --markdown invalid accepted"; fail=1
+elif grep -q 'bad.md:6:1:' /tmp/rm-err.txt; then echo "ok   --check --markdown file line:col"; else
+    echo "FAIL --check --markdown position: $(cat /tmp/rm-err.txt)"; fail=1; fi
+rm -rf "$md2"
+
+# v0.5.0 flowchart parity: classDef width/dash, class, style, linkStyle,
+# click links, multiline markdown labels, nested + subgraph edges
+grep -q 'stroke-width:3' tests/parity.svg && grep -q 'stroke-dasharray:5 3' tests/parity.svg && echo "ok   classDef width/dash"
+grep -q 'stroke:#dc2626;stroke-width:4' tests/parity.svg && echo "ok   linkStyle index"
+grep -q 'stroke-dasharray="2 2"' tests/parity.svg && echo "ok   linkStyle default dash"
+grep -q '<a href="https://example.com/docs"' tests/parity.svg && grep -q '<title>Open docs</title>' tests/parity.svg && echo "ok   click link + tooltip"
+grep -q 'Bold start' tests/parity.svg && grep -q 'second line' tests/parity.svg && echo "ok   markdown multiline label"
+grep -q 'Outer' tests/parity.svg && grep -q 'Inner' tests/parity.svg && grep -q 'Other' tests/parity.svg && echo "ok   nested subgraph titles"
+if grep -q '>outer<' tests/parity.svg || grep -q '>other<' tests/parity.svg; then
+    echo "FAIL subgraph anchor rendered as node"; fail=1
+else echo "ok   subgraph edges no phantom node"; fi
+printf 'flowchart LR\n A --> B\n B --> C\n linkStyle 0-1 stroke:#00ff00\n' | ./build/rattle-mermaid | grep -q 'stroke:#00ff00' && echo "ok   linkStyle range"
+
+# v0.5.0 new diagram types + Bangla
+grep -q 'Skills' tests/radar.svg && grep -q 'Alpha' tests/radar.svg && echo "ok   radar-beta"
+grep -q 'Frontend' tests/treemap.svg && grep -q 'Backend' tests/treemap.svg && echo "ok   treemap-beta"
+grep -q 'Customer' tests/zenuml.svg && grep -q 'place order' tests/zenuml.svg && echo "ok   zenuml"
+utf8_check radar 'radar-beta
+    title দক্ষতা
+    axis a["গতি"], b["শক্তি"], c["পরিসর"]
+    curve x["আলফা"]{3, 4, 5}
+    max 5
+' দক্ষতা গতি আলফা
+utf8_check treemap 'treemap-beta
+"প্রকল্প"
+    "সামনে": 10
+    "পেছনে": 8
+' প্রকল্প সামনে পেছনে
+utf8_check zenuml 'zenuml
+    @Actor গ্রাহক
+    গ্রাহক->ওয়েব: অর্ডার দাও
+' গ্রাহক ওয়েব 'অর্ডার দাও'
+test -f action.yml && grep -q 'sha256sum -c' action.yml && echo "ok   action.yml checksum verify"
 
 # Benchmark fixture renders
 ./build/rattle-mermaid benchmarks/big221.mmd | grep -q '<svg' && echo "ok   big221 benchmark fixture"

@@ -1,0 +1,15 @@
+zenuml
+    title Order flow
+    @Actor Customer
+    @Boundary Web
+    Customer->Web: place order
+    Web.validate() {
+        if(valid) {
+            return ok
+        } else {
+            return error
+        }
+    }
+    loop(retry) {
+        Web->Customer: notify
+    }

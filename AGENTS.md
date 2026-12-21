@@ -1,6 +1,6 @@
 # AGENTS.md
 
-rattle-mermaid: Mermaid diagrams -> SVG renderer (20 types: flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline, journey, quadrantChart, xychart-beta, sankey-beta, kanban, block-beta, C4, requirementDiagram, packet-beta, architecture-beta), 100% Rattle, zero deps.
+rattle-mermaid: Mermaid diagrams -> SVG renderer (23 types: flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline, journey, quadrantChart, xychart-beta, sankey-beta, kanban, block-beta, C4, requirementDiagram, packet-beta, architecture-beta, radar-beta, treemap-beta, zenuml), 100% Rattle, zero deps. mmdc-compatible CLI (-i/-t/-b/-w/-H/-s/-c), root action.yml composite GitHub Action.
 
 ## Rules
 - The renderer stays 100% Rattle in `src/main.rt` (Rust dialect,
@@ -11,7 +11,7 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (20 types: flowchart, sequence,
   for f in tests/*.mmd examples/*.mmd; do ./build/rattle-mermaid "$f" -o "${f%.mmd}.svg"; done
   then review the diff before committing.
 - Never claim proved/verified builds unless a proved build actually ran.
-  Default/release builds are unproved. Current version: 0.4.0. A --proved
+  Default/release builds are unproved. Current version: 0.5.0 in development (latest published release v0.4.0; do not claim v0.5.0 proved/released until JR verifies and tags). A --proved
   build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
   19.63 s, 2.56 GiB peak RSS, 994,224-byte binary, main.verdict
   generated, on the 9,097-line 10-diagram codebase). A --proved build

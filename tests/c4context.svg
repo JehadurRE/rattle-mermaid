@@ -32,18 +32,18 @@
 <text class="c4-desc" x="406" y="318" fill="#ffffff" opacity="0.92">Exchange system</text>
 <line x1="265" y1="404" x2="265" y2="174" stroke="#475569" stroke-width="1.8"/>
 <polygon points="265,174 270,185 260,185" fill="#475569"/>
-<rect x="244.6" y="278" width="40.8" height="22" rx="4" fill="#ffffff" opacity="0.92"/>
-<text class="c4-rel" x="265" y="293">Uses</text>
+<rect x="260.6" y="279.5" width="34.8" height="19" rx="4" fill="#ffffff" opacity="0.85"/>
+<text class="c4-rel" x="278" y="294.5">Uses</text>
 <line x1="231.1" y1="174" x2="176.2" y2="250" stroke="#475569" stroke-width="1.8"/>
 <polygon points="176.2,250 178.6,238.2 186.7,244" fill="#475569"/>
-<rect x="127.5" y="201" width="152.4" height="22" rx="4" fill="#ffffff" opacity="0.92"/>
-<text class="c4-rel" x="203.6" y="216">Gets account info from</text>
+<rect x="119.9" y="194.9" width="146.4" height="19" rx="4" fill="#ffffff" opacity="0.85"/>
+<text class="c4-rel" x="193.1" y="209.9">Gets account info from</text>
 <line x1="305.9" y1="174" x2="365.1" y2="242" stroke="#475569" stroke-width="1.8"/>
 <polygon points="365.1,242 354.1,237 361.7,230.4" fill="#475569"/>
-<rect x="271.2" y="197" width="128.6" height="22" rx="4" fill="#ffffff" opacity="0.92"/>
-<text class="c4-rel" x="335.5" y="212">Sends e-mail using</text>
+<rect x="264.4" y="207" width="122.6" height="19" rx="4" fill="#ffffff" opacity="0.85"/>
+<text class="c4-rel" x="325.7" y="222">Sends e-mail using</text>
 <line x1="366.8" y1="336" x2="310.1" y2="404" stroke="#475569" stroke-width="1.8"/>
 <polygon points="310.1,404 313.3,392.4 321,398.8" fill="#475569"/>
-<rect x="284.2" y="359" width="108.5" height="22" rx="4" fill="#ffffff" opacity="0.92"/>
-<text class="c4-rel" x="338.5" y="374">Sends e-mail to</text>
+<rect x="277.2" y="352.2" width="102.5" height="19" rx="4" fill="#ffffff" opacity="0.85"/>
+<text class="c4-rel" x="328.5" y="367.2">Sends e-mail to</text>
 </svg>

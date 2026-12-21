@@ -9,8 +9,8 @@
 <rect x="0" y="0" width="284" height="361" fill="#ffffff"/>
 <line x1="142" y1="130" x2="142" y2="198" stroke="#475569" stroke-width="1.8"/>
 <polygon points="142,198 137,187 147,187" fill="#475569"/>
-<rect x="91.4" y="153" width="101.1" height="22" rx="4" fill="#ffffff" opacity="0.92"/>
-<text class="rq-rel" x="142" y="168">&lt;&lt;satisfies&gt;&gt;</text>
+<rect x="81.4" y="154.5" width="95.1" height="19" rx="4" fill="#ffffff" opacity="0.85"/>
+<text class="rq-rel" x="129" y="169.5">&lt;&lt;satisfies&gt;&gt;</text>
 <rect x="36" y="198" width="212" height="127" rx="6" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.6"/>
 <path d="M 42 198 h 200 v 47 h -200 Z" fill="#1d4ed8"/>
 <rect x="36" y="204" width="212" height="41" fill="#1d4ed8"/>

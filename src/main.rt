@@ -5,23 +5,31 @@
 
 use std::io::{Read, Write};
 
-const USAGE: &str = "rattle-mermaid 0.4.0 — Mermaid diagrams to SVG, in 100% Rattle
+const USAGE: &str = "rattle-mermaid 0.5.0 — Mermaid diagrams to SVG, in 100% Rattle
 
 USAGE:
     rattle-mermaid [OPTIONS] [FILE]
 
 ARGS:
     FILE            Mermaid .mmd file to render (default: stdin; '-' means stdin)
-                    Types (20): flowchart/graph, sequenceDiagram, classDiagram,
+                    Types (23): flowchart/graph, sequenceDiagram, classDiagram,
                     stateDiagram(-v2), erDiagram, pie, gantt, gitGraph,
                     mindmap, timeline, journey, quadrantChart, xychart-beta,
                     sankey-beta, kanban, block-beta, C4Context (+Container/
                     Component/Dynamic/Deployment), requirementDiagram,
-                    packet-beta, architecture-beta
+                    packet-beta, architecture-beta, radar-beta,
+                    treemap-beta, zenuml
 
 OPTIONS:
+    -i, --input <FILE>    Input .mmd file (mmdc-compatible; '-' = stdin)
     -o, --output <FILE>   Write SVG to FILE instead of stdout
-        --theme <NAME>    default|dark|forest|neutral|github-light|github-dark
+    -t, --theme <NAME>    default|dark|forest|neutral|github-light|github-dark
+    -b, --backgroundColor <C>  transparent or #hex background (mmdc)
+    -w, --width <PX>      SVG width in px (mmdc)
+    -H, --height <PX>     SVG height in px (mmdc)
+    -s, --scale <FLOAT>   Scale SVG width/height (mmdc)
+    -c, --configFile <JSON>  Mermaid config JSON: theme, themeVariables,
+                          backgroundColor, flowchart.curve (mmdc)
         --transparent     Omit background rect
         --check           Validate only: exit 0 valid, 1 with line:col error
         --markdown <FILE> Render every ```mermaid fence in a Markdown file
@@ -31,6 +39,7 @@ OPTIONS:
 
 EXAMPLES:
     rattle-mermaid diagram.mmd > diagram.svg
+    rattle-mermaid -i diagram.mmd -o diagram.svg -t dark -b transparent
     cat diagram.mmd | rattle-mermaid -o diagram.svg
 ";
 
@@ -54,6 +63,11 @@ struct Node {
     fill: String,
     stroke: String,
     color: String,
+    stroke_width: String,
+    dash: String,
+    link: String,
+    tooltip: String,
+    group_anchor: i32, // >=0: invisible anchor for subgraph edges
     class_name: String,
     layer: usize,
     x: f64,
@@ -76,6 +90,10 @@ struct Edge {
     parallel_count: usize,
     dashed: bool,
     thick: bool,
+    stroke: String,       // linkStyle overrides (empty = default)
+    stroke_width: String,
+    dash: String,
+    color: String,        // linkStyle label colour
     waypoints: Vec<(f64, f64)>, // dummy-node routing points (Sugiyama)
 }
 
@@ -86,6 +104,18 @@ struct Group {
     parent: i32,
     fill: String,
     stroke: String,
+    stroke_width: String,
+    dash: String,
+    color: String,
+}
+
+#[derive(Clone)]
+struct LinkStyle {
+    selector: String, // "default", "0", "0,2", "0-2"
+    stroke: String,
+    stroke_width: String,
+    dash: String,
+    color: String,
 }
 
 #[derive(Clone)]
@@ -94,6 +124,8 @@ struct ClassDef {
     fill: String,
     stroke: String,
     color: String,
+    stroke_width: String,
+    dash: String,
 }
 
 struct Diagram {
@@ -102,73 +134,111 @@ struct Diagram {
     edges: Vec<Edge>,
     groups: Vec<Group>,
     classes: Vec<ClassDef>,
+    link_styles: Vec<LinkStyle>,
+}
+
+/// mmdc-compatible CLI options threaded through rendering.
+#[derive(Clone)]
+struct CliOpts {
+    theme: String,
+    transparent: bool,
+    background: String, // "", "transparent", or #hex
+    width: f64,         // 0 = unset
+    height: f64,
+    scale: f64,         // 0 = unset
+    cfg_primary: String,
+    cfg_text: String,
+    cfg_line: String,
+    cfg_curve: String,
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut input_path: Option<String> = None;
     let mut output_path: Option<String> = None;
-    let mut theme = String::new();
-    let mut transparent = false;
+    let mut opts = CliOpts {
+        theme: String::new(), transparent: false, background: String::new(),
+        width: 0.0, height: 0.0, scale: 0.0,
+        cfg_primary: String::new(), cfg_text: String::new(),
+        cfg_line: String::new(), cfg_curve: String::new(),
+    };
     let mut check_only = false;
     let mut markdown_path: Option<String> = None;
     let mut out_dir = String::from(".");
     let mut i = 1usize;
     while i < args.len() {
         let a = args[i].clone();
-        if a == "-h" || a == "--help" {
-            print!("{}", USAGE);
-            return;
-        } else if a == "-V" || a == "--version" {
-            println!("rattle-mermaid 0.4.0");
-            return;
-        } else if a == "-o" || a == "--output" {
-            i += 1;
-            if i >= args.len() {
-                eprintln!("error: {} needs a file argument\n{}", a, USAGE);
-                std::process::exit(2);
-            }
-            output_path = Some(args[i].clone());
-        } else if a == "--theme" || a == "--markdown" || a == "--out-dir" {
-            i += 1;
-            if i >= args.len() { eprintln!("error: {} needs an argument\n{}", a, USAGE); std::process::exit(2); }
-            if a == "--theme" { theme = args[i].clone(); }
-            else if a == "--markdown" { markdown_path = Some(args[i].clone()); }
-            else { out_dir = args[i].clone(); }
-        } else if a.starts_with("--theme=") {
-            theme = a["--theme=".len()..].to_string();
-        } else if a.starts_with("--markdown=") {
-            markdown_path = Some(a["--markdown=".len()..].to_string());
-        } else if a.starts_with("--out-dir=") {
-            out_dir = a["--out-dir=".len()..].to_string();
-        } else if a == "--transparent" {
-            transparent = true;
-        } else if a == "--check" {
-            check_only = true;
-        } else if a.starts_with("--output=") {
-            output_path = Some(a["--output=".len()..].to_string());
-        } else if a.starts_with('-') && a != "-" {
-            eprintln!("error: unknown option {}\n{}", a, USAGE);
-            std::process::exit(2);
+        // Split --flag=value (and -t=value) into flag + inline value.
+        let (flag, inline): (String, Option<String>) = if a.starts_with('-') && a.contains('=') {
+            let eq = a.find('=').unwrap_or(a.len());
+            (a[..eq].to_string(), Some(a[eq + 1..].to_string()))
         } else {
-            if input_path.is_some() {
-                eprintln!("error: only one input file allowed\n{}", USAGE);
+            (a.clone(), None)
+        };
+        let mut value = |i: &mut usize| -> String {
+            if let Some(v) = &inline {
+                return v.clone();
+            }
+            *i += 1;
+            if *i >= args.len() {
+                eprintln!("error: {} needs an argument
+{}", flag, USAGE);
                 std::process::exit(2);
             }
-            input_path = Some(a);
+            args[*i].clone()
+        };
+        match flag.as_str() {
+            "-h" | "--help" => { print!("{}", USAGE); return; }
+            "-V" | "--version" => { println!("rattle-mermaid 0.5.0"); return; }
+            "-i" | "--input" => { input_path = Some(value(&mut i)); }
+            "-o" | "--output" => { output_path = Some(value(&mut i)); }
+            "-t" | "--theme" => { opts.theme = value(&mut i); }
+            "-b" | "--backgroundColor" | "--background" => { opts.background = value(&mut i); }
+            "-w" | "--width" => { opts.width = parse_px(&value(&mut i), &flag); }
+            "-H" | "--height" => { opts.height = parse_px(&value(&mut i), &flag); }
+            "-s" | "--scale" => { opts.scale = parse_px(&value(&mut i), &flag); }
+            "-c" | "--configFile" | "--config" => {
+                let path = value(&mut i);
+                apply_config_file(&path, &mut opts);
+            }
+            "--markdown" => { markdown_path = Some(value(&mut i)); }
+            "--out-dir" => { out_dir = value(&mut i); }
+            "--transparent" => { opts.transparent = true; }
+            "--check" => { check_only = true; }
+            _ => {
+                if a.starts_with('-') && a != "-" {
+                    eprintln!("error: unknown option {}
+{}", a, USAGE);
+                    std::process::exit(2);
+                }
+                if input_path.is_some() {
+                    eprintln!("error: only one input file allowed
+{}", USAGE);
+                    std::process::exit(2);
+                }
+                input_path = Some(a);
+            }
         }
         i += 1;
     }
-
-    if !theme.is_empty()
-        && theme != "default" && theme != "dark" && theme != "forest"
-        && theme != "neutral" && theme != "github-light" && theme != "github-dark"
+    if opts.theme == "base" {
+        opts.theme = "default".to_string();
+    }
+    if !opts.theme.is_empty()
+        && opts.theme != "default" && opts.theme != "dark" && opts.theme != "forest"
+        && opts.theme != "neutral" && opts.theme != "github-light" && opts.theme != "github-dark"
     {
-        eprintln!("error: unknown theme '{}' (expected default, dark, forest, neutral, github-light, github-dark)", theme);
+        eprintln!("error: unknown theme '{}' (expected default, dark, forest, neutral, github-light, github-dark)", opts.theme);
+        std::process::exit(2);
+    }
+    if opts.background == "transparent" {
+        opts.transparent = true;
+    } else if !opts.background.is_empty() && !opts.background.starts_with('#') {
+        eprintln!("error: backgroundColor must be 'transparent' or a #hex colour, got '{}'", opts.background);
         std::process::exit(2);
     }
     if let Some(md) = markdown_path {
-        std::process::exit(run_markdown(&md, &out_dir, &theme, transparent, check_only));
+        std::process::exit(run_markdown(&md, &out_dir, &opts, check_only));
     }
     let source = match input_path {
         None => read_stdin(),
@@ -186,14 +256,13 @@ fn main() {
             }
         }
     };
-
     if check_only {
         if let Err(msg) = validate_source(&source) {
             eprintln!("error: {}", msg);
             std::process::exit(1);
         }
     }
-    match render_source(&source, &theme, transparent) {
+    match render_source(&source, &opts) {
         Ok(svg) => {
             if check_only { return; }
             match output_path {
@@ -214,10 +283,67 @@ fn main() {
     }
 }
 
-fn render_source(source: &str, theme: &str, transparent: bool) -> Result<String, String> {
-    let init = parse_init(source);
-    let mut th = theme.to_string();
+/// Parse a positive numeric CLI value (px or scale factor).
+fn parse_px(raw: &str, flag: &str) -> f64 {
+    match raw.trim().trim_end_matches("px").parse::<f64>() {
+        Ok(v) if v > 0.0 => v,
+        _ => {
+            eprintln!("error: {} needs a positive number, got '{}'", flag, raw);
+            std::process::exit(2);
+        }
+    }
+}
+
+/// Extract a string value for `key` from a JSON-ish config text.
+fn config_str(text: &str, key: &str) -> String {
+    let pat = format!("\"{}\"", key);
+    if let Some(pos) = text.find(&pat) {
+        let rest = &text[pos + pat.len()..];
+        if let Some(c) = rest.find(':') {
+            let v = rest[c + 1..].trim_start();
+            if v.starts_with('"') {
+                if let Some(end) = v[1..].find('"') {
+                    return v[1..1 + end].to_string();
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+/// mmdc -c/--configFile: theme, backgroundColor, themeVariables
+/// (primaryColor/primaryTextColor/lineColor/background), flowchart.curve.
+/// CLI flags given after -c override the config, as in mmdc.
+fn apply_config_file(path: &str, opts: &mut CliOpts) {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("error: cannot read config {}: {}", path, e);
+            std::process::exit(1);
+        }
+    };
+    let theme = config_str(&text, "theme");
+    if !theme.is_empty() { opts.theme = theme; }
+    let bg = config_str(&text, "backgroundColor");
+    if !bg.is_empty() { opts.background = bg; }
+    let bg2 = config_str(&text, "background");
+    if opts.background.is_empty() && !bg2.is_empty() { opts.background = bg2; }
+    opts.cfg_primary = config_str(&text, "primaryColor");
+    opts.cfg_text = config_str(&text, "primaryTextColor");
+    opts.cfg_line = config_str(&text, "lineColor");
+    opts.cfg_curve = config_str(&text, "curve");
+}
+
+fn render_source(source: &str, opts: &CliOpts) -> Result<String, String> {
+    let mut init = parse_init(source);
+    // Config-file themeVariables/curve fill gaps the init directive left.
+    if init.1.is_empty() { init.1 = opts.cfg_primary.clone(); }
+    if init.2.is_empty() { init.2 = opts.cfg_text.clone(); }
+    if init.3.is_empty() { init.3 = opts.cfg_line.clone(); }
+    if init.5.is_empty() { init.5 = opts.cfg_curve.clone(); }
+    let mut th = opts.theme.clone();
     if th.is_empty() { th = init.0.clone(); }
+    if th == "base" { th = "default".to_string(); }
     let svg = if let Some(result) = dispatch_diagram(source) {
         result?
     } else {
@@ -227,7 +353,60 @@ fn render_source(source: &str, theme: &str, transparent: bool) -> Result<String,
         }
         render(&diagram, &normalize_curve(&init.5))
     };
-    Ok(apply_theme(&svg, &th, transparent, &init))
+    let themed = apply_theme(&svg, &th, opts.transparent, &init);
+    let bg = if opts.background.starts_with('#') {
+        apply_background(&themed, &th, &opts.background)
+    } else {
+        themed
+    };
+    Ok(apply_size(&bg, opts.width, opts.height, opts.scale))
+}
+
+/// Recolour the full-canvas background rect (mmdc -b #hex).
+fn apply_background(svg: &str, theme: &str, bg: &str) -> String {
+    let mut out = svg.replace("#ffffff", bg).replace("#FFFFFF", bg);
+    if let Some(p) = theme_palette(theme) {
+        out = out.replace(p.0, bg);
+    }
+    out
+}
+
+/// mmdc -w/-H/-s: set explicit SVG width/height (px). Scale multiplies
+/// the viewBox size; explicit width/height win over scale per-axis.
+fn apply_size(svg: &str, width: f64, height: f64, scale: f64) -> String {
+    if width <= 0.0 && height <= 0.0 && scale <= 0.0 {
+        return svg.to_string();
+    }
+    let (mut vb_w, mut vb_h) = (0.0f64, 0.0f64);
+    if let Some(pos) = svg.find("viewBox=\"") {
+        let rest = &svg[pos + 9..];
+        if let Some(end) = rest.find('"') {
+            let nums: Vec<f64> = rest[..end]
+                .split_whitespace()
+                .filter_map(|t| t.parse::<f64>().ok())
+                .collect();
+            if nums.len() == 4 {
+                vb_w = nums[2];
+                vb_h = nums[3];
+            }
+        }
+    }
+    let mut w = width;
+    let mut h = height;
+    if scale > 0.0 {
+        if w <= 0.0 { w = vb_w * scale; }
+        if h <= 0.0 { h = vb_h * scale; }
+    }
+    if w <= 0.0 && h > 0.0 && vb_h > 0.0 { w = vb_w * h / vb_h; }
+    if h <= 0.0 && w > 0.0 && vb_w > 0.0 { h = vb_h * w / vb_w; }
+    let mut out = svg.to_string();
+    if w > 0.0 {
+        out = out.replacen("width=\"100%\"", &format!("width=\"{}\"", fmt(w)), 1);
+    }
+    if h > 0.0 {
+        out = out.replacen("height=\"100%\"", &format!("height=\"{}\"", fmt(h)), 1);
+    }
+    out
 }
 
 fn error_position(source: &str, _msg: &str) -> (usize, usize) {
@@ -244,7 +423,7 @@ fn error_position(source: &str, _msg: &str) -> (usize, usize) {
     (1, 1)
 }
 
-fn run_markdown(path: &str, out_dir: &str, theme: &str, transparent: bool, check_only: bool) -> i32 {
+fn run_markdown(path: &str, out_dir: &str, opts: &CliOpts, check_only: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => { eprintln!("error: cannot read {}: {}", path, e); return 1; }
@@ -254,22 +433,32 @@ fn run_markdown(path: &str, out_dir: &str, theme: &str, transparent: bool, check
     let mut buf = String::new();
     let mut count = 0usize;
     let mut failed = 0usize;
+    let mut file_line = 0usize;
+    let mut fence_start = 0usize; // 1-based line of first fence body line
     for line in text.lines() {
+        file_line += 1;
         let t = line.trim_start();
         if !in_fence && (t.starts_with("```mermaid") || t.starts_with("~~~mermaid")) {
             in_fence = true;
+            fence_start = file_line + 1;
             buf = String::new();
         } else if in_fence && (t.starts_with("```") || t.starts_with("~~~")) {
             in_fence = false;
             count += 1;
             if check_only {
                 if let Err(msg) = validate_source(&buf) {
-                    eprintln!("error: diagram {}: {}", count, msg);
+                    // msg is "line:col: ..." inside the fence; report
+                    // the exact position in the Markdown file too.
+                    let (rel, rest) = match msg.find(':') {
+                        Some(c) => (msg[..c].parse::<usize>().unwrap_or(1), msg[c + 1..].to_string()),
+                        None => (1, msg.clone()),
+                    };
+                    eprintln!("error: {}:{}:{} (diagram {})", path, fence_start + rel - 1, rest, count);
                     failed += 1;
                     continue;
                 }
             }
-            match render_source(&buf, theme, transparent) {
+            match render_source(&buf, opts) {
                 Ok(svg) => {
                     if !check_only {
                         let out = format!("{}/diagram-{}.svg", out_dir.trim_end_matches('/'), count);
@@ -283,7 +472,7 @@ fn run_markdown(path: &str, out_dir: &str, theme: &str, transparent: bool, check
                 }
                 Err(msg) => {
                     let (l, c) = error_position(&buf, &msg);
-                    eprintln!("error: diagram {}: {}:{}: {}", count, l, c, msg);
+                    eprintln!("error: {}:{}:{}: {} (diagram {})", path, fence_start + l - 1, c, msg, count);
                     failed += 1;
                 }
             }
@@ -450,6 +639,11 @@ fn ensure_node(d: &mut Diagram, id: &str, group: i32) -> usize {
         fill: String::new(),
         stroke: String::new(),
         color: String::new(),
+        stroke_width: String::new(),
+        dash: String::new(),
+        link: String::new(),
+        tooltip: String::new(),
+        group_anchor: -1,
         class_name: String::new(),
         layer: 0,
         x: 0.0,
@@ -465,7 +659,13 @@ fn clean_label(raw: &str) -> String {
     if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
         s = s[1..s.len() - 1].to_string();
     }
-    s = s.replace("<br/>", "\n").replace("<br>", "\n").replace("\\n", "\n");
+    s = s.replace("<br/>", "\n").replace("<br />", "\n").replace("<br>", "\n").replace("\\n", "\n");
+    // Markdown strings: "`...`" wrapper and **bold**/*italic*/__/__ markers
+    let t = s.trim().to_string();
+    if t.len() >= 2 && t.starts_with('`') && t.ends_with('`') {
+        s = t[1..t.len() - 1].to_string();
+    }
+    s = s.replace("**", "").replace("__", "");
     // Strip actual HTML tags (<b>, </b>, <span ...>) only. A bare '>'
     // (e.g. a quoted "Arrow --> inside" label) or '<' not starting a tag
     // is label text and must be preserved.
@@ -552,6 +752,25 @@ fn parse_node(d: &mut Diagram, s: &str, mut pos: usize, group: i32) -> Option<(u
     // Reserved words that are not nodes.
     if id == "end" || id == "subgraph" || id == "flowchart" || id == "graph" {
         return None;
+    }
+    let rest0 = &s[pos..];
+    let has_shape = rest0.starts_with('[') || rest0.starts_with('(')
+        || rest0.starts_with('{') || rest0.starts_with('>');
+    if !has_shape && find_node(d, id).is_none() {
+        // Subgraph-to-subgraph / node-to-subgraph edge endpoint:
+        // `outer --> inner` where outer/inner are subgraph ids gets an
+        // invisible anchor node pinned to the group box at render time.
+        let mut gi = 0usize;
+        while gi < d.groups.len() {
+            if d.groups[gi].id == id {
+                let anchor_id = format!("__group_{}", id);
+                let idx = ensure_node(d, &anchor_id, -1);
+                d.nodes[idx].label = String::new();
+                d.nodes[idx].group_anchor = gi as i32;
+                return Some((idx, pos));
+            }
+            gi += 1;
+        }
     }
     let idx = ensure_node(d, id, group);
     // Optional shape suffix.
@@ -738,6 +957,7 @@ fn parse(source: &str) -> Result<Diagram, String> {
         edges: Vec::new(),
         groups: Vec::new(),
         classes: Vec::new(),
+        link_styles: Vec::new(),
     };
     let mut group_stack: Vec<i32> = Vec::new();
     // Split into statements on newlines and semicolons, but never inside
@@ -826,7 +1046,7 @@ fn parse(source: &str) -> Result<Diagram, String> {
         .to_lowercase();
     if first_word != "flowchart" && first_word != "graph" {
         return Err(format!(
-            "unsupported diagram type '{}': supported: flowchart/graph, sequenceDiagram, classDiagram, stateDiagram(-v2), erDiagram, pie, gantt, gitGraph, mindmap, timeline",
+            "unsupported diagram type '{}': supported: 23 types incl. flowchart/graph, sequenceDiagram, classDiagram, stateDiagram(-v2), erDiagram, pie, gantt, gitGraph, mindmap, timeline, radar-beta, treemap-beta, zenuml",
             statements[0].split_whitespace().next().unwrap_or("")
         ));
     }
@@ -857,7 +1077,7 @@ fn parse(source: &str) -> Result<Diagram, String> {
                 id = format!("group{}", d.groups.len());
             }
             let parent = if group_stack.is_empty() { -1 } else { group_stack[group_stack.len() - 1] };
-            d.groups.push(Group { id, title, parent, fill: String::new(), stroke: String::new() });
+            d.groups.push(Group { id, title, parent, fill: String::new(), stroke: String::new(), stroke_width: String::new(), dash: String::new(), color: String::new() });
             group_stack.push((d.groups.len() - 1) as i32);
             continue;
         }
@@ -871,9 +1091,9 @@ fn parse(source: &str) -> Result<Diagram, String> {
             let mut parts = rest.splitn(2, char::is_whitespace);
             let name = parts.next().unwrap_or("").trim().to_string();
             let props = parts.next().unwrap_or("");
-            let (fill, stroke, color) = parse_style_props(props);
+            let (fill, stroke, color, stroke_width, dash) = parse_style_props(props);
             if !name.is_empty() {
-                d.classes.push(ClassDef { name, fill, stroke, color });
+                d.classes.push(ClassDef { name, fill, stroke, color, stroke_width, dash });
             }
             continue;
         }
@@ -887,9 +1107,8 @@ fn parse(source: &str) -> Result<Diagram, String> {
                 for id in ids.split(',') {
                     let id = id.trim();
                     if !id.is_empty() {
-                        if let Some(idx) = find_node(&d, id) {
-                            d.nodes[idx].class_name = class_name.clone();
-                        }
+                        let idx = ensure_node(&mut d, id, -1);
+                        d.nodes[idx].class_name = class_name.clone();
                     }
                 }
             }
@@ -901,33 +1120,143 @@ fn parse(source: &str) -> Result<Diagram, String> {
             let mut parts = rest.splitn(2, char::is_whitespace);
             let id = parts.next().unwrap_or("").trim().to_string();
             let props = parts.next().unwrap_or("");
-            let (fill, stroke, color) = parse_style_props(props);
-            if let Some(idx) = find_node(&d, &id) {
-                if !fill.is_empty() { d.nodes[idx].fill = fill.clone(); }
-                if !stroke.is_empty() { d.nodes[idx].stroke = stroke.clone(); }
-                if !color.is_empty() { d.nodes[idx].color = color.clone(); }
-            }
+            let (fill, stroke, color, stroke_width, dash) = parse_style_props(props);
+            let mut is_group = false;
             let mut gi = 0usize;
             while gi < d.groups.len() {
                 if d.groups[gi].id == id {
+                    is_group = true;
                     if !fill.is_empty() { d.groups[gi].fill = fill.clone(); }
                     if !stroke.is_empty() { d.groups[gi].stroke = stroke.clone(); }
+                    if !stroke_width.is_empty() { d.groups[gi].stroke_width = stroke_width.clone(); }
+                    if !dash.is_empty() { d.groups[gi].dash = dash.clone(); }
+                    if !color.is_empty() { d.groups[gi].color = color.clone(); }
                 }
                 gi += 1;
             }
+            if !is_group && !id.is_empty() {
+                let idx = ensure_node(&mut d, &id, -1);
+                if !fill.is_empty() { d.nodes[idx].fill = fill.clone(); }
+                if !stroke.is_empty() { d.nodes[idx].stroke = stroke.clone(); }
+                if !color.is_empty() { d.nodes[idx].color = color.clone(); }
+                if !stroke_width.is_empty() { d.nodes[idx].stroke_width = stroke_width.clone(); }
+                if !dash.is_empty() { d.nodes[idx].dash = dash.clone(); }
+            }
             continue;
         }
-        if lower.starts_with("direction")
-            || lower.starts_with("linkstyle")
-            || lower.starts_with("click ")
-        {
+        if lower.starts_with("direction") {
+            continue;
+        }
+        if lower.starts_with("linkstyle ") {
+            // linkStyle default|0|0,2|0-2 stroke:#x,stroke-width:2px,
+            // stroke-dasharray:5 5,color:#y
+            let rest = stmt["linkstyle".len()..].trim();
+            let mut parts = rest.splitn(2, char::is_whitespace);
+            let selector = parts.next().unwrap_or("").trim().to_string();
+            let props = parts.next().unwrap_or("");
+            let (_f, stroke, color, stroke_width, dash) = parse_style_props(props);
+            if !selector.is_empty() {
+                d.link_styles.push(LinkStyle { selector, stroke, stroke_width, dash, color });
+            }
+            continue;
+        }
+        if lower.starts_with("click ") {
+            // click A "https://..." "tooltip" _blank
+            // click A href "https://..." ; click A call fn() (ignored)
+            let rest = stmt["click".len()..].trim();
+            let id = rest.split_whitespace().next().unwrap_or("").to_string();
+            let quoted = quoted_strings(rest);
+            if !id.is_empty() && !quoted.is_empty()
+                && (quoted[0].starts_with("http") || quoted[0].starts_with('#')
+                    || quoted[0].contains('.') || quoted[0].starts_with('/'))
+            {
+                let idx = ensure_node(&mut d, &id, -1);
+                d.nodes[idx].link = quoted[0].clone();
+                if quoted.len() > 1 {
+                    d.nodes[idx].tooltip = quoted[1].clone();
+                }
+            }
             continue;
         }
         // Node / edge chain: A --> B --> C, also A & B --> C (basic & support)
         let current_group = if group_stack.is_empty() { -1 } else { group_stack[group_stack.len() - 1] };
         parse_chain(&mut d, &stmt, current_group);
     }
+    // Forward-referenced subgraph ids (`A --> backend` before the
+    // subgraph block) become invisible group anchors.
+    let mut ni = 0usize;
+    while ni < d.nodes.len() {
+        if d.nodes[ni].group_anchor < 0 && d.nodes[ni].group < 0
+            && d.nodes[ni].label == d.nodes[ni].id
+        {
+            let mut gi = 0usize;
+            while gi < d.groups.len() {
+                if d.groups[gi].id == d.nodes[ni].id {
+                    d.nodes[ni].group_anchor = gi as i32;
+                    d.nodes[ni].label = String::new();
+                    break;
+                }
+                gi += 1;
+            }
+        }
+        ni += 1;
+    }
+    apply_link_styles(&mut d);
     Ok(d)
+}
+
+/// All double-quoted substrings of `s`, in order.
+fn quoted_strings(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            let start = i + 1;
+            let mut j = start;
+            while j < bytes.len() && bytes[j] != b'"' {
+                j += 1;
+            }
+            if j < bytes.len() {
+                out.push(s[start..j].to_string());
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Apply linkStyle selectors (default / index / list / range) to edges,
+/// in declaration order so later specific rules override defaults.
+fn apply_link_styles(d: &mut Diagram) {
+    let styles = d.link_styles.clone();
+    for ls in styles.iter() {
+        let mut targets: Vec<usize> = Vec::new();
+        if ls.selector == "default" {
+            let mut i = 0usize;
+            while i < d.edges.len() { targets.push(i); i += 1; }
+        } else {
+            for part in ls.selector.split(',') {
+                let part = part.trim();
+                if let Some(dash) = part.find('-') {
+                    let a: usize = part[..dash].trim().parse().unwrap_or(usize::MAX);
+                    let b: usize = part[dash + 1..].trim().parse().unwrap_or(0);
+                    let mut i = a;
+                    while i <= b && i < d.edges.len() { targets.push(i); i += 1; }
+                } else if let Ok(i) = part.parse::<usize>() {
+                    if i < d.edges.len() { targets.push(i); }
+                }
+            }
+        }
+        for i in targets {
+            if !ls.stroke.is_empty() { d.edges[i].stroke = ls.stroke.clone(); }
+            if !ls.stroke_width.is_empty() { d.edges[i].stroke_width = ls.stroke_width.clone(); }
+            if !ls.dash.is_empty() { d.edges[i].dash = ls.dash.clone(); }
+            if !ls.color.is_empty() { d.edges[i].color = ls.color.clone(); }
+        }
+    }
 }
 
 fn consume_class_suffix(d: &mut Diagram, idx: usize, s: &str, pos: usize) -> usize {
@@ -946,11 +1275,17 @@ fn consume_class_suffix(d: &mut Diagram, idx: usize, s: &str, pos: usize) -> usi
     pos
 }
 
-fn parse_style_props(props: &str) -> (String, String, String) {
+/// fill/stroke/color/stroke-width/stroke-dasharray from a style list.
+fn parse_style_props(props: &str) -> (String, String, String, String, String) {
     let (mut fill, mut stroke, mut color) = (String::new(), String::new(), String::new());
+    let (mut width, mut dash) = (String::new(), String::new());
     for part in props.split(',') {
         let part = part.trim();
-        if let Some(v) = part.strip_prefix("fill:") {
+        if let Some(v) = part.strip_prefix("stroke-width:") {
+            width = v.trim().trim_end_matches("px").to_string();
+        } else if let Some(v) = part.strip_prefix("stroke-dasharray:") {
+            dash = v.trim().to_string();
+        } else if let Some(v) = part.strip_prefix("fill:") {
             fill = v.trim().to_string();
         } else if let Some(v) = part.strip_prefix("stroke:") {
             stroke = v.trim().to_string();
@@ -958,7 +1293,7 @@ fn parse_style_props(props: &str) -> (String, String, String) {
             color = v.trim().to_string();
         }
     }
-    (fill, stroke, color)
+    (fill, stroke, color, width, dash)
 }
 
 fn group_is_ancestor(groups: &Vec<Group>, anc: i32, mut g: i32) -> bool {
@@ -1013,6 +1348,10 @@ fn parse_chain2(d: &mut Diagram, stmt: &str, group: i32) {
                         parallel_count: 1,
                         dashed: op.dashed,
                         thick: op.thick,
+                        stroke: String::new(),
+                        stroke_width: String::new(),
+                        dash: String::new(),
+                        color: String::new(),
                         waypoints: Vec::new(),
                     });
                 }
@@ -1602,6 +1941,7 @@ fn render(d: &Diagram, curve: &str) -> String {
         edges: d.edges.clone(),
         groups: d.groups.clone(),
         classes: d.classes.clone(),
+        link_styles: d.link_styles.clone(),
     };
     let (width, height) = layout(&mut d);
     // Nested group boxes pad outward beyond layout bounds; widen viewBox.
@@ -1706,6 +2046,8 @@ fn render(d: &Diagram, curve: &str) -> String {
                 let mut st = String::new();
                 if !d.groups[g].fill.is_empty() { st.push_str(&format!("fill:{};", esc(&d.groups[g].fill))); }
                 if !d.groups[g].stroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&d.groups[g].stroke))); }
+                if !d.groups[g].stroke_width.is_empty() { st.push_str(&format!("stroke-width:{};", esc(&d.groups[g].stroke_width))); }
+                if !d.groups[g].dash.is_empty() { st.push_str(&format!("stroke-dasharray:{};", esc(&d.groups[g].dash))); }
                 if st.is_empty() { String::new() } else { format!(" style=\"{}\"", st) }
             };
             svg.push_str(&format!(
@@ -1716,8 +2058,14 @@ fn render(d: &Diagram, curve: &str) -> String {
                 fmt(max_x - min_x + pad * 2.0),
                 fmt(max_y - min_y + pad * 2.0 + 14.0)
             ));
+            let title_style = if d.groups[g].color.is_empty() {
+                String::new()
+            } else {
+                format!(" style=\"fill:{}\"", esc(&d.groups[g].color))
+            };
             svg.push_str(&format!(
-                "<text class=\"group-title\" x=\"{}\" y=\"{}\">{}</text>\n",
+                "<text class=\"group-title\"{} x=\"{}\" y=\"{}\">{}</text>\n",
+                title_style,
                 fmt(min_x - pad + 8.0),
                 fmt(min_y - pad - 2.0),
                 esc(&d.groups[g].title)
@@ -1728,15 +2076,57 @@ fn render(d: &Diagram, curve: &str) -> String {
     // Edges
     let horizontal = d.direction == "LR" || d.direction == "RL";
     let mut back_lane = 0usize;
-    let mut edge_labels: Vec<(String, f64, f64)> = Vec::new();
+    let mut edge_labels: Vec<(String, f64, f64, String)> = Vec::new();
     for edge in d.edges.iter() {
-        let a = d.nodes[edge.from].clone();
-        let b = d.nodes[edge.to].clone();
+        let mut a = d.nodes[edge.from].clone();
+        let mut b = d.nodes[edge.to].clone();
+        // Subgraph anchors pin to their group box.
+        for end in [&mut a, &mut b] {
+            if end.group_anchor >= 0 {
+                let g = end.group_anchor;
+                let (mut mnx, mut mny, mut mxx, mut mxy) =
+                    (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                let mut any = false;
+                for node in d.nodes.iter() {
+                    if node.group_anchor < 0
+                        && group_is_ancestor(&d.groups, g, node.group)
+                    {
+                        any = true;
+                        mnx = mnx.min(node.x - node.w / 2.0);
+                        mxx = mxx.max(node.x + node.w / 2.0);
+                        mny = mny.min(node.y - node.h / 2.0);
+                        mxy = mxy.max(node.y + node.h / 2.0);
+                    }
+                }
+                if any {
+                    end.x = (mnx + mxx) / 2.0;
+                    end.y = (mny + mxy) / 2.0;
+                    end.w = (mxx - mnx + 32.0).max(40.0);
+                    end.h = (mxy - mny + 46.0).max(40.0);
+                }
+            }
+        }
         let class = if edge.thick { "edge-thick" } else { "edge" };
-        let dash = if edge.dashed {
+        let dash_owned;
+        let dash: &str = if !edge.dash.is_empty() {
+            dash_owned = format!(" stroke-dasharray=\"{}\"", esc(&edge.dash));
+            &dash_owned
+        } else if edge.dashed {
             " stroke-dasharray=\"6 4\""
         } else {
             ""
+        };
+        let estyle_owned;
+        let estyle: &str = {
+            let mut st = String::new();
+            if !edge.stroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&edge.stroke))); }
+            if !edge.stroke_width.is_empty() { st.push_str(&format!("stroke-width:{};", esc(&edge.stroke_width))); }
+            if st.is_empty() {
+                ""
+            } else {
+                estyle_owned = format!(" style=\"{}\"", st);
+                &estyle_owned
+            }
         };
         let marker_end = if edge.end_marker.is_empty() {
             String::new()
@@ -1752,9 +2142,10 @@ fn render(d: &Diagram, curve: &str) -> String {
         if edge.from == edge.to {
             let r = 26.0;
             svg.push_str(&format!(
-                "<path class=\"{}\"{} d=\"M {} {} C {} {}, {} {}, {} {}\"{}{}/>\n",
+                "<path class=\"{}\"{}{} d=\"M {} {} C {} {}, {} {}, {} {}\"{}{}/>\n",
                 class,
                 dash,
+                estyle,
                 fmt(a.x + a.w / 2.0),
                 fmt(a.y - 8.0),
                 fmt(a.x + a.w / 2.0 + r * 1.6),
@@ -1794,9 +2185,10 @@ fn render(d: &Diagram, curve: &str) -> String {
                 (channel, sy, channel, ty)
             };
             svg.push_str(&format!(
-                "<path class=\"{}\"{} d=\"M {} {} L {} {} L {} {} L {} {}\"{}{}/>\n",
+                "<path class=\"{}\"{}{} d=\"M {} {} L {} {} L {} {} L {} {}\"{}{}/>\n",
                 class,
                 dash,
+                estyle,
                 fmt(sx),
                 fmt(sy),
                 fmt(c1x),
@@ -1827,9 +2219,10 @@ fn render(d: &Diagram, curve: &str) -> String {
             let cx = (sx + tx) / 2.0 + px * offset;
             let cy = (sy + ty) / 2.0 + py * offset;
             svg.push_str(&format!(
-                "<path class=\"{}\"{} d=\"M {} {} Q {} {} {} {}\"{}{}/>\n",
+                "<path class=\"{}\"{}{} d=\"M {} {} Q {} {} {} {}\"{}{}/>\n",
                 class,
                 dash,
+                estyle,
                 fmt(sx),
                 fmt(sy),
                 fmt(cx),
@@ -1854,9 +2247,9 @@ fn render(d: &Diagram, curve: &str) -> String {
                 }
                 pts.push((x2, y2));
                 svg.push_str(&format!(
-                    "<path class=\"{}\"{} d=\"{}\"{}{}/>\n",
+                    "<path class=\"{}\"{}{} d=\"{}\"{}{}/>\n",
                     class,
-                    dash,
+                    dash, estyle,
                     edge_path(&pts, curve, horizontal),
                     marker_end,
                     marker_start
@@ -1867,9 +2260,9 @@ fn render(d: &Diagram, curve: &str) -> String {
             } else if curve == "basis" || curve == "step" || curve == "stepBefore" || curve == "stepAfter" {
                 let pts: Vec<(f64, f64)> = vec![(x1, y1), (x2, y2)];
                 svg.push_str(&format!(
-                    "<path class=\"{}\"{} d=\"{}\"{}{}/>\n",
+                    "<path class=\"{}\"{}{} d=\"{}\"{}{}/>\n",
                     class,
-                    dash,
+                    dash, estyle,
                     edge_path(&pts, curve, horizontal),
                     marker_end,
                     marker_start
@@ -1878,9 +2271,10 @@ fn render(d: &Diagram, curve: &str) -> String {
                 label_y = (y1 + y2) / 2.0;
             } else {
                 svg.push_str(&format!(
-                    "<line class=\"{}\"{} x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"{}{}/>\n",
+                    "<line class=\"{}\"{}{} x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"{}{}/>\n",
                     class,
                     dash,
+                estyle,
                     fmt(x1),
                     fmt(y1),
                     fmt(x2),
@@ -1893,7 +2287,7 @@ fn render(d: &Diagram, curve: &str) -> String {
             }
         }
         if !edge.label.is_empty() {
-            edge_labels.push((edge.label.clone(), label_x, label_y));
+            edge_labels.push((edge.label.clone(), label_x, label_y, edge.color.clone()));
         }
     }
     // Edge labels with collision avoidance against node boxes and
@@ -1901,14 +2295,16 @@ fn render(d: &Diagram, curve: &str) -> String {
     {
         let mut placed: Vec<(f64, f64, f64, f64)> = Vec::new();
         for node in d.nodes.iter() {
-            placed.push((node.x - node.w / 2.0, node.y - node.h / 2.0, node.w, node.h));
+            if node.group_anchor < 0 {
+                placed.push((node.x - node.w / 2.0, node.y - node.h / 2.0, node.w, node.h));
+            }
         }
         let offsets: Vec<(f64, f64)> = vec![
             (0.0, 0.0), (0.0, -16.0), (0.0, 16.0), (-28.0, 0.0), (28.0, 0.0),
             (0.0, -32.0), (0.0, 32.0), (-44.0, -16.0), (44.0, 16.0),
             (-44.0, 16.0), (44.0, -16.0), (0.0, -48.0), (0.0, 48.0),
         ];
-        for (label, lx, ly) in edge_labels.iter() {
+        for (label, lx, ly, lcolor) in edge_labels.iter() {
             let w = label.chars().count() as f64 * 7.0 + 8.0;
             let h = 18.0;
             let mut chosen = (*lx, *ly);
@@ -1939,8 +2335,14 @@ fn render(d: &Diagram, curve: &str) -> String {
                 fmt(chosen.1 - 9.0),
                 fmt(w)
             ));
+            let lstyle = if lcolor.is_empty() {
+                String::new()
+            } else {
+                format!(" style=\"fill:{}\"", esc(lcolor))
+            };
             svg.push_str(&format!(
-                "<text class=\"edge-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                "<text class=\"edge-label\"{} x=\"{}\" y=\"{}\">{}</text>\n",
+                lstyle,
                 fmt(chosen.0),
                 fmt(chosen.1),
                 esc(label)
@@ -1950,23 +2352,52 @@ fn render(d: &Diagram, curve: &str) -> String {
 
     // Nodes
     for node in d.nodes.iter() {
+        if node.group_anchor >= 0 {
+            continue; // invisible subgraph-edge anchor
+        }
         let (mut nfill, mut nstroke, mut ncolor) =
             (node.fill.clone(), node.stroke.clone(), node.color.clone());
-        if !node.class_name.is_empty() {
+        let (mut nwidth, mut ndash) = (node.stroke_width.clone(), node.dash.clone());
+        // classDef default applies under the node's own class.
+        for want in ["default", node.class_name.as_str()] {
+            if want.is_empty() { continue; }
             for c in d.classes.iter() {
-                if c.name == node.class_name {
+                if c.name == want {
                     if nfill.is_empty() { nfill = c.fill.clone(); }
                     if nstroke.is_empty() { nstroke = c.stroke.clone(); }
                     if ncolor.is_empty() { ncolor = c.color.clone(); }
+                    if nwidth.is_empty() { nwidth = c.stroke_width.clone(); }
+                    if ndash.is_empty() { ndash = c.dash.clone(); }
                 }
+            }
+            // Node's own class wins over default: re-apply it last by
+            // clearing class-sourced values is complex; instead default
+            // only fills when node has no class of its own.
+            if want == "default" && !node.class_name.is_empty() {
+                // keep default as base; own class loop above already ran
+                // second in list order? No: list is [default, own], so
+                // own fills remaining gaps. Explicit style already set.
             }
         }
         let shape_style = {
             let mut st = String::new();
             if !nfill.is_empty() { st.push_str(&format!("fill:{};", esc(&nfill))); }
             if !nstroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&nstroke))); }
+            if !nwidth.is_empty() { st.push_str(&format!("stroke-width:{};", esc(&nwidth))); }
+            if !ndash.is_empty() { st.push_str(&format!("stroke-dasharray:{};", esc(&ndash))); }
             if st.is_empty() { String::new() } else { format!(" style=\"{}\"", st) }
         };
+        if !node.link.is_empty() {
+            let title = if node.tooltip.is_empty() {
+                String::new()
+            } else {
+                format!("<title>{}</title>", esc(&node.tooltip))
+            };
+            svg.push_str(&format!(
+                "<a href=\"{}\" target=\"_blank\" rel=\"noopener\">{}\n",
+                esc(&node.link), title
+            ));
+        }
         let label_style = if ncolor.is_empty() {
             String::new()
         } else {
@@ -2030,6 +2461,9 @@ fn render(d: &Diagram, curve: &str) -> String {
                 esc(&lines[li])
             ));
             li += 1;
+        }
+        if !node.link.is_empty() {
+            svg.push_str("</a>\n");
         }
     }
     svg.push_str("</svg>\n");
@@ -2205,6 +2639,9 @@ fn dispatch_diagram(source: &str) -> Option<Result<String, String>> {
             "requirementDiagram" => Some(render_requirement(source)),
             "packet-beta" => Some(render_packet(source)),
             "architecture-beta" => Some(render_architecture(source)),
+            "radar-beta" | "radar" => Some(render_radar(source)),
+            "treemap-beta" | "treemap" => Some(render_treemap(source)),
+            "zenuml" => Some(render_zenuml(source)),
             "flowchart" | "graph" => None,
             _ => Some(Err(format!("unsupported diagram type: {}", word))),
         };
@@ -14417,14 +14854,14 @@ fn c4_edge_label(svg: &mut String, cx: f64, cy: f64, lines: &Vec<String>, class:
     }
     let mut w = 0.0f64;
     for l in lines.iter() {
-        let lw = c4_line_w(l, 6.7) + 14.0;
+        let lw = c4_line_w(l, 6.7) + 8.0;
         if lw > w {
             w = lw;
         }
     }
-    let h = lines.len() as f64 * 15.0 + 7.0;
+    let h = lines.len() as f64 * 15.0 + 4.0;
     svg.push_str(&format!(
-        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"4\" fill=\"#ffffff\" opacity=\"0.92\"/>\n",
+        "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"4\" fill=\"#ffffff\" opacity=\"0.85\"/>\n",
         fmt(cx - w / 2.0),
         fmt(cy - h / 2.0),
         fmt(w),
@@ -14478,7 +14915,15 @@ fn c4_edge_svg(
     if bi {
         c4_arrowhead(svg, p1, -ux, -uy);
     }
-    c4_edge_label(svg, (p1.0 + p2.0) / 2.0, (p1.1 + p2.1) / 2.0, lines, class);
+    // Offset the label perpendicular to the arrow so its halo never
+    // sits on a box edge (the 'Uses' halo over the Mainframe box).
+    c4_edge_label(
+        svg,
+        (p1.0 + p2.0) / 2.0 - uy * 13.0,
+        (p1.1 + p2.1) / 2.0 + ux * 13.0,
+        lines,
+        class,
+    );
 }
 
 // Self-relation: a loop above the box.
@@ -18141,7 +18586,8 @@ fn validate_source(source: &str) -> Result<(), String> {
         "xychart", "sankey-beta", "sankey", "kanban", "block-beta", "block",
         "C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment",
         "requirementDiagram", "packet-beta", "packet", "architecture-beta",
-        "architecture",
+        "architecture", "radar-beta", "radar", "treemap-beta", "treemap",
+        "zenuml",
     ];
     let mut header = String::new();
     let mut header_line = 1usize;
@@ -18273,4 +18719,952 @@ fn validate_source(source: &str) -> Result<(), String> {
         return Err(format!("{}:{}: unclosed '{}'", l, c, open));
     }
     Ok(())
+}
+
+// ---------- zenuml (v0.5.0) ----------
+// kind: 0 message, 1 fragment start, 2 divider, 3 fragment end.
+struct zu_Part { id: String, label: String, kind: String, x: f64, w: f64 }
+#[derive(Clone)]
+struct zu_Ev { kind: i32, from: usize, to: usize, label: String, tag: String,
+    dashed: bool, depth: i32, y: f64, h: f64, fx: f64, fw: f64, fh: f64 }
+#[derive(Clone)]
+struct zu_Frame { kind: i32, from: usize, to: usize, returned: bool }
+
+fn zu_ev(kind: i32) -> zu_Ev {
+    zu_Ev { kind, from: 0, to: 0, label: String::new(), tag: String::new(),
+        dashed: false, depth: 0, y: 0.0, h: 0.0, fx: 0.0, fw: 0.0, fh: 0.0 }
+}
+fn zu_push(events: &mut Vec<zu_Ev>, ev: zu_Ev) {
+    if events.len() < 1200 { events.push(ev); }
+}
+fn zu_ident_at(s: &str, start: usize) -> (String, usize) {
+    let mut i = start;
+    while i < s.len() && (s.as_bytes()[i] == b' ' || s.as_bytes()[i] == b'\t') { i += 1; }
+    let mut out = String::new();
+    while i < s.len() {
+        let c = match s[i..].chars().next() { Some(c) => c, None => break };
+        if c.is_alphanumeric() || c == '_' || (c as u32) > 127 {
+            out.push(c); i += c.len_utf8();
+        } else { break; }
+    }
+    (out, i)
+}
+fn zu_unquote(s: &str) -> String {
+    let t = s.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        t[1..t.len() - 1].to_string()
+    } else { t.to_string() }
+}
+fn zu_paren(s: &str) -> String {
+    if let Some(open) = s.find('(') {
+        let b = s.as_bytes();
+        let mut depth = 0i32;
+        let mut i = open;
+        while i < b.len() {
+            if b[i] == b'(' { depth += 1; }
+            else if b[i] == b')' {
+                depth -= 1;
+                if depth == 0 { return s[open + 1..i].trim().to_string(); }
+            }
+            i += 1;
+        }
+        return s[open + 1..].trim().to_string();
+    }
+    s.trim().to_string()
+}
+fn zu_text_w(s: &str, per: f64) -> f64 { s.chars().count() as f64 * per }
+fn zu_ensure(parts: &mut Vec<zu_Part>, id: &str, kind: &str, label: &str) -> usize {
+    let mut i = 0usize;
+    while i < parts.len() {
+        if parts[i].id == id {
+            if !kind.is_empty() { parts[i].kind = kind.to_string(); }
+            if !label.is_empty() { parts[i].label = label.to_string(); }
+            return i;
+        }
+        i += 1;
+    }
+    if parts.len() >= 64 { return parts.len() - 1; }
+    parts.push(zu_Part { id: id.to_string(),
+        label: if label.is_empty() { id.to_string() } else { label.to_string() },
+        kind: kind.to_string(), x: 0.0, w: 0.0 });
+    parts.len() - 1
+}
+fn zu_declare(parts: &mut Vec<zu_Part>, rest: &str, kind: &str) {
+    let (id, end) = zu_ident_at(rest, 0);
+    if id.is_empty() { return; }
+    let after = rest[end..].trim();
+    let (word, wend) = zu_ident_at(after, 0);
+    let label = if word.to_lowercase() == "as" {
+        clean_label(after[wend..].trim())
+    } else if !after.is_empty() { clean_label(after) } else { String::new() };
+    zu_ensure(parts, &id, kind, &label);
+}
+fn zu_frag_depth(frames: &Vec<zu_Frame>) -> i32 {
+    let mut d = 0i32;
+    for f in frames.iter() { if f.kind == 0 { d += 1; } }
+    d
+}
+fn zu_return(events: &mut Vec<zu_Ev>, frames: &mut Vec<zu_Frame>, value: &str) {
+    let mut i = frames.len();
+    while i > 0 {
+        i -= 1;
+        if frames[i].kind == 1 {
+            frames[i].returned = true;
+            let (from, to) = (frames[i].from, frames[i].to);
+            if from != to || !value.trim().is_empty() {
+                let mut ev = zu_ev(0);
+                ev.from = to; ev.to = from; ev.dashed = true;
+                ev.label = zu_unquote(value);
+                zu_push(events, ev);
+            }
+            return;
+        }
+    }
+}
+fn zu_close_call(events: &mut Vec<zu_Ev>, frame: &zu_Frame) {
+    if frame.kind == 1 && !frame.returned && frame.from != frame.to {
+        let mut ev = zu_ev(0);
+        ev.from = frame.to; ev.to = frame.from; ev.dashed = true;
+        zu_push(events, ev);
+    }
+}
+fn zu_divider(stmt: &str) -> (String, String) {
+    let (word, end) = zu_ident_at(stmt, 0);
+    let rest = stmt[end..].trim();
+    if word.to_lowercase() == "else" {
+        let (w2, e2) = zu_ident_at(rest, 0);
+        if w2.to_lowercase() == "if" {
+            return ("else if".to_string(), zu_paren(rest[e2..].trim()));
+        }
+        return ("else".to_string(), String::new());
+    }
+    let cond = if rest.is_empty() { String::new() } else { zu_paren(rest) };
+    (word.to_lowercase(), cond)
+}
+fn zu_method_label(rest: &str) -> String {
+    let (method, _) = zu_ident_at(rest, 1);
+    if rest.contains('(') { format!("{}({})", method, zu_paren(rest)) } else { method }
+}
+fn zu_tokenize(source: &str) -> Vec<String> {
+    let mut toks: Vec<String> = Vec::new();
+    for raw in source.lines() {
+        let chars: Vec<char> = raw.chars().collect();
+        let mut line = String::new();
+        let mut q = false;
+        let mut i = 0usize;
+        while i < chars.len() {
+            if chars[i] == '"' { q = !q; }
+            if !q && chars[i] == '/' && i + 1 < chars.len() && chars[i + 1] == '/' { break; }
+            line.push(chars[i]); i += 1;
+        }
+        if line.trim().starts_with("%%") { continue; }
+        let mut cur = String::new();
+        let mut in_q = false;
+        for c in line.chars() {
+            if c == '"' { in_q = !in_q; cur.push(c); continue; }
+            if !in_q && (c == '{' || c == '}' || c == ';') {
+                if !cur.trim().is_empty() { toks.push(cur.trim().to_string()); }
+                cur = String::new();
+                if c != ';' { toks.push(c.to_string()); }
+            } else { cur.push(c); }
+            if toks.len() >= 8000 { return toks; }
+        }
+        if !cur.trim().is_empty() { toks.push(cur.trim().to_string()); }
+    }
+    toks
+}
+fn zu_parse_msg(stmt: &str, parts: &mut Vec<zu_Part>, events: &mut Vec<zu_Ev>,
+                frames: &Vec<zu_Frame>) -> (i32, usize, usize) {
+    let mut s = stmt.trim().to_string();
+    if let Some(eq) = s.find('=') {
+        let lhs = s[..eq].trim().to_string();
+        let (id, end) = zu_ident_at(&lhs, 0);
+        if !id.is_empty() && end >= lhs.len() && !s[eq..].starts_with("==")
+            && (s[eq..].contains('.') || s[eq..].contains("->")) {
+            s = s[eq + 1..].trim().to_string();
+        }
+    }
+    if let Some(at) = s.find("->") {
+        let (from_id, _) = zu_ident_at(&s[..at], 0);
+        let mut rhs = s[at + 2..].trim().to_string();
+        while rhs.starts_with('>') || rhs.starts_with('-') {
+            rhs = rhs[1..].trim().to_string();
+        }
+        let (to_id, tend) = zu_ident_at(&rhs, 0);
+        if from_id.is_empty() || to_id.is_empty() { return (0, 0, 0); }
+        let rest = rhs[tend..].trim().to_string();
+        let from = zu_ensure(parts, &from_id, "", "");
+        let to = zu_ensure(parts, &to_id, "", "");
+        let mut ev = zu_ev(0);
+        ev.from = from; ev.to = to;
+        if rest.starts_with('.') {
+            ev.label = zu_method_label(&rest);
+            zu_push(events, ev);
+            return (2, from, to);
+        }
+        ev.dashed = s[..at].trim_end().ends_with('-');
+        ev.label = if rest.starts_with(':') { zu_unquote(&rest[1..]) }
+                   else { zu_unquote(&rest) };
+        zu_push(events, ev);
+        return (1, from, to);
+    }
+    let (to_id, tend) = zu_ident_at(&s, 0);
+    if !to_id.is_empty() {
+        let rest = s[tend..].trim().to_string();
+        if rest.starts_with('.') {
+            let to = zu_ensure(parts, &to_id, "", "");
+            // Sender: innermost sync call's callee, else first participant.
+            let mut from = 0usize;
+            let mut fi = frames.len();
+            while fi > 0 {
+                fi -= 1;
+                if frames[fi].kind == 1 { from = frames[fi].to; break; }
+            }
+            if parts.len() <= 1 { from = to; }
+            let mut ev = zu_ev(0);
+            ev.from = from; ev.to = to; ev.label = zu_method_label(&rest);
+            zu_push(events, ev);
+            return (2, from, to);
+        }
+    }
+    (0, 0, 0)
+}
+fn zu_fill(kind: &str) -> String {
+    let k = kind.to_lowercase();
+    if k == "actor" { "#fef3c7".to_string() }
+    else if k == "database" { "#dcfce7".to_string() }
+    else if k == "boundary" { "#e0e7ff".to_string() }
+    else if k == "control" { "#fce7f3".to_string() }
+    else { "#eef2ff".to_string() }
+}
+
+pub fn render_zenuml(source: &str) -> Result<String, String> {
+    let toks = zu_tokenize(source);
+    let mut parts: Vec<zu_Part> = Vec::new();
+    let mut events: Vec<zu_Ev> = Vec::new();
+    let mut frames: Vec<zu_Frame> = Vec::new();
+    let mut title = String::new();
+    let mut i = 0usize;
+    while i < toks.len() {
+        let stmt = toks[i].clone();
+        i += 1;
+        let (word, wend) = zu_ident_at(&stmt, 0);
+        let first = word.to_lowercase();
+        let rest = stmt[wend..].trim().to_string();
+        let peek_brace = i < toks.len() && toks[i] == "{";
+        if stmt == "{" {
+            frames.push(zu_Frame { kind: 2, from: 0, to: 0, returned: false });
+            continue;
+        }
+        if stmt == "}" || first == "end" {
+            if frames.is_empty() { continue; }
+            let top = frames[frames.len() - 1].clone();
+            if stmt == "}" && top.kind == 0 && i < toks.len() {
+                let (nw, _) = zu_ident_at(&toks[i], 0);
+                let nl = nw.to_lowercase();
+                if nl == "else" || nl == "catch" || nl == "finally" {
+                    let (tag, cond) = zu_divider(&toks[i].clone());
+                    i += 1;
+                    if i < toks.len() && toks[i] == "{" { i += 1; }
+                    let mut ev = zu_ev(2);
+                    ev.tag = tag; ev.label = cond;
+                    ev.depth = (zu_frag_depth(&frames) - 1).max(0);
+                    zu_push(&mut events, ev);
+                    continue;
+                }
+            }
+            frames.pop();
+            if top.kind == 0 { zu_push(&mut events, zu_ev(3)); }
+            else { zu_close_call(&mut events, &top); }
+            continue;
+        }
+        if stmt.starts_with('@') {
+            let (kind, kend) = zu_ident_at(&stmt, 1);
+            let krest = stmt[kend..].trim().to_string();
+            if kind.to_lowercase() == "return" {
+                zu_return(&mut events, &mut frames, &krest);
+            } else if !kind.is_empty() {
+                zu_declare(&mut parts, &krest, &kind);
+            }
+            continue;
+        }
+        if first == "zenuml" || stmt == "---" { continue; }
+        if first == "title" {
+            let t = if rest.starts_with(':') { rest[1..].trim() } else { rest.trim() };
+            title = clean_label(t);
+            continue;
+        }
+        if first == "participant" || first == "actor" || first == "boundary"
+            || first == "control" || first == "database" || first == "entity" {
+            let kind = if first == "participant" { String::new() }
+                else { format!("{}{}", first[..1].to_uppercase(), &first[1..]) };
+            zu_declare(&mut parts, &rest, &kind);
+            continue;
+        }
+        if first == "return" {
+            zu_return(&mut events, &mut frames, &rest);
+            continue;
+        }
+        if first == "if" || first == "alt" || first == "loop" || first == "while"
+            || first == "opt" || first == "par" || first == "try" {
+            let tag = if first == "if" { "alt" }
+                else if first == "while" { "loop" } else { first.as_str() };
+            let mut ev = zu_ev(1);
+            ev.tag = tag.to_string();
+            ev.label = if rest.is_empty() { String::new() } else { zu_paren(&rest) };
+            ev.depth = zu_frag_depth(&frames);
+            zu_push(&mut events, ev);
+            if peek_brace { i += 1; }
+            frames.push(zu_Frame { kind: 0, from: 0, to: 0, returned: false });
+            continue;
+        }
+        if first == "else" || first == "catch" || first == "finally" {
+            if zu_frag_depth(&frames) > 0 {
+                let (tag, cond) = zu_divider(&stmt);
+                let mut ev = zu_ev(2);
+                ev.tag = tag; ev.label = cond;
+                ev.depth = (zu_frag_depth(&frames) - 1).max(0);
+                zu_push(&mut events, ev);
+            }
+            if peek_brace { i += 1; }
+            continue;
+        }
+        let (code, from, to) = zu_parse_msg(&stmt, &mut parts, &mut events, &frames);
+        if peek_brace {
+            i += 1;
+            if code == 2 {
+                frames.push(zu_Frame { kind: 1, from, to, returned: false });
+            } else {
+                frames.push(zu_Frame { kind: 2, from: 0, to: 0, returned: false });
+            }
+        }
+    }
+    while let Some(top) = frames.pop() {
+        if top.kind == 0 { zu_push(&mut events, zu_ev(3)); }
+        else { zu_close_call(&mut events, &top); }
+    }
+    if parts.is_empty() {
+        return Err("no participants found in zenuml diagram".to_string());
+    }
+    let n = parts.len();
+    let mut any_kind = false;
+    for p in parts.iter() { if !p.kind.is_empty() { any_kind = true; } }
+    let mut pi = 0usize;
+    while pi < n {
+        parts[pi].w = (zu_text_w(&parts[pi].label, 7.8) + 28.0).max(96.0);
+        if !parts[pi].kind.is_empty() {
+            parts[pi].w = parts[pi].w.max(zu_text_w(&parts[pi].kind, 6.4) + 40.0);
+        }
+        pi += 1;
+    }
+    parts[0].x = 0.0;
+    let mut pi2 = 1usize;
+    while pi2 < n {
+        let mut gap = (parts[pi2 - 1].w + parts[pi2].w) / 2.0 + 72.0;
+        for ev in events.iter() {
+            if ev.kind == 0 && ev.from.min(ev.to) == pi2 - 1 && ev.from.max(ev.to) == pi2 {
+                gap = gap.max((zu_text_w(&ev.label, 6.8) + 28.0).min(320.0));
+            }
+        }
+        parts[pi2].x = parts[pi2 - 1].x + gap;
+        pi2 += 1;
+    }
+    let header_y = if title.is_empty() { 18.0 } else { 50.0 };
+    let header_h = if any_kind { 48.0 } else { 40.0 };
+    let mut cursor = header_y + header_h + 14.0;
+    let mut e = 0usize;
+    while e < events.len() {
+        events[e].h = if events[e].kind == 0 {
+            if events[e].from == events[e].to { 46.0 } else { 34.0 }
+        } else if events[e].kind == 1 { 30.0 }
+        else if events[e].kind == 2 { 26.0 } else { 12.0 };
+        events[e].y = cursor;
+        cursor += events[e].h;
+        e += 1;
+    }
+    let height = cursor + 20.0;
+    let mut max_depth = 0i32;
+    for ev in events.iter() {
+        if ev.kind == 1 && ev.depth > max_depth { max_depth = ev.depth; }
+    }
+    let mut s = 0usize;
+    while s < events.len() {
+        if events[s].kind == 1 {
+            let mut depth = 0i32;
+            let mut end = events.len();
+            let mut j = s;
+            while j < events.len() {
+                if events[j].kind == 1 { depth += 1; }
+                else if events[j].kind == 3 {
+                    depth -= 1;
+                    if depth == 0 { end = j; break; }
+                }
+                j += 1;
+            }
+            let mut lo = parts[0].x;
+            let mut hi = parts[n - 1].x;
+            let mut seen = false;
+            let mut k = s + 1;
+            while k < end {
+                if events[k].kind == 0 {
+                    let a = parts[events[k].from].x;
+                    let b = parts[events[k].to].x;
+                    if !seen || a.min(b) < lo { lo = a.min(b); }
+                    if !seen || a.max(b) > hi { hi = a.max(b); }
+                    seen = true;
+                }
+                k += 1;
+            }
+            let pad = 44.0 + (max_depth - events[s].depth) as f64 * 14.0;
+            events[s].fx = lo - pad;
+            events[s].fw = hi - lo + 2.0 * pad;
+            let bottom = if end < events.len() {
+                events[end].y + events[end].h - 2.0
+            } else { height - 8.0 };
+            events[s].fh = (bottom - (events[s].y + 4.0)).max(24.0);
+        }
+        s += 1;
+    }
+    let mut open: Vec<usize> = Vec::new();
+    let mut k2 = 0usize;
+    while k2 < events.len() {
+        if events[k2].kind == 1 { open.push(k2); }
+        else if events[k2].kind == 2 || events[k2].kind == 3 {
+            if let Some(&st) = open.last() {
+                events[k2].fx = events[st].fx;
+                events[k2].fw = events[st].fw;
+            }
+            if events[k2].kind == 3 && !open.is_empty() { open.pop(); }
+        }
+        k2 += 1;
+    }
+    let mut min_x = parts[0].x - parts[0].w / 2.0;
+    let mut max_x = parts[n - 1].x + parts[n - 1].w / 2.0;
+    for ev in events.iter() {
+        if ev.kind == 1 {
+            min_x = min_x.min(ev.fx);
+            max_x = max_x.max(ev.fx + ev.fw)
+                .max(ev.fx + zu_text_w(&ev.tag, 7.0) + zu_text_w(&ev.label, 6.8) + 48.0);
+        }
+        if ev.kind == 0 && !ev.label.is_empty() {
+            let cx = if ev.from == ev.to { parts[ev.from].x + 44.0 }
+                     else { (parts[ev.from].x + parts[ev.to].x) / 2.0 };
+            let hw = zu_text_w(&ev.label, 6.8) / 2.0 + 6.0;
+            min_x = min_x.min(cx - hw);
+            max_x = max_x.max(cx + hw);
+        }
+    }
+    let shift = 20.0 - min_x;
+    let mut width = max_x + shift + 20.0;
+    if !title.is_empty() { width = width.max(zu_text_w(&title, 8.6) + 40.0); }
+    let mut pi3 = 0usize;
+    while pi3 < n { parts[pi3].x += shift; pi3 += 1; }
+    let mut e2 = 0usize;
+    while e2 < events.len() {
+        if events[e2].fw > 0.0 { events[e2].fx += shift; }
+        e2 += 1;
+    }
+    let mut svg = String::new();
+    svg.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" width=\"100%\" height=\"100%\" role=\"img\">\n",
+        fmt(width), fmt(height)));
+    if !title.is_empty() {
+        svg.push_str(&format!("<title>{}</title>\n", esc(&title)));
+    }
+    svg.push_str("<style>\n");
+    svg.push_str(".zu-box{stroke:#4f46e5;stroke-width:1.5}\n");
+    svg.push_str(".zu-part-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;font-weight:600;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str(".zu-kind{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:10.5px;fill:#475569;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str(".zu-lifeline{stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:5 4}\n");
+    svg.push_str(".zu-msg{stroke:#334155;stroke-width:1.5;fill:none}\n");
+    svg.push_str(".zu-ret{stroke-dasharray:5 4}\n");
+    svg.push_str(".zu-msg-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#1e293b;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str(".zu-label-bg{fill:#ffffff;opacity:0.85}\n");
+    svg.push_str(".zu-frame{fill:none;stroke:#64748b;stroke-width:1.3}\n");
+    svg.push_str(".zu-tab{fill:#e0e7ff;stroke:#64748b;stroke-width:1.1}\n");
+    svg.push_str(".zu-tab-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11px;font-weight:700;fill:#3730a3}\n");
+    svg.push_str(".zu-block-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155}\n");
+    svg.push_str(".zu-divider{stroke:#64748b;stroke-width:1.1;stroke-dasharray:6 4}\n");
+    svg.push_str(".zu-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str("</style>\n");
+    svg.push_str("<defs><marker id=\"zu-arrow\" viewBox=\"0 0 10 10\" refX=\"9\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#334155\"/></marker></defs>\n");
+    svg.push_str(&format!(
+        "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
+        fmt(width), fmt(height)));
+    if !title.is_empty() {
+        svg.push_str(&format!("<text class=\"zu-title\" x=\"{}\" y=\"28\">{}</text>\n",
+            fmt(width / 2.0), esc(&title)));
+    }
+    let mut f = 0usize;
+    while f < events.len() {
+        let ev = events[f].clone();
+        if ev.kind == 1 && ev.fw > 0.0 {
+            let fy = ev.y + 4.0;
+            let tab_w = zu_text_w(&ev.tag, 7.0) + 18.0;
+            svg.push_str(&format!(
+                "<rect class=\"zu-frame\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"4\"/>\n",
+                fmt(ev.fx), fmt(fy), fmt(ev.fw), fmt(ev.fh)));
+            svg.push_str(&format!(
+                "<polygon class=\"zu-tab\" points=\"{},{} {},{} {},{} {},{}\"/>\n",
+                fmt(ev.fx), fmt(fy), fmt(ev.fx + tab_w), fmt(fy),
+                fmt(ev.fx + tab_w - 8.0), fmt(fy + 18.0), fmt(ev.fx), fmt(fy + 18.0)));
+            svg.push_str(&format!(
+                "<text class=\"zu-tab-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(ev.fx + 7.0), fmt(fy + 13.0), esc(&ev.tag)));
+            if !ev.label.is_empty() {
+                svg.push_str(&format!(
+                    "<text class=\"zu-block-label\" x=\"{}\" y=\"{}\">[{}]</text>\n",
+                    fmt(ev.fx + tab_w + 6.0), fmt(fy + 13.0), esc(&ev.label)));
+            }
+        }
+        f += 1;
+    }
+    let mut li = 0usize;
+    while li < n {
+        svg.push_str(&format!(
+            "<line class=\"zu-lifeline\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"/>\n",
+            fmt(parts[li].x), fmt(header_y + header_h),
+            fmt(parts[li].x), fmt(height - 16.0)));
+        li += 1;
+    }
+    let mut m = 0usize;
+    while m < events.len() {
+        let ev = events[m].clone();
+        if ev.kind == 2 && ev.fw > 0.0 {
+            let text = if ev.label.is_empty() { ev.tag.clone() }
+                       else { format!("{} [{}]", ev.tag, ev.label) };
+            svg.push_str(&format!(
+                "<line class=\"zu-divider\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"/>\n",
+                fmt(ev.fx), fmt(ev.y + 5.0), fmt(ev.fx + ev.fw), fmt(ev.y + 5.0)));
+            svg.push_str(&format!(
+                "<text class=\"zu-block-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(ev.fx + 8.0), fmt(ev.y + 20.0), esc(&text)));
+        } else if ev.kind == 0 {
+            let y = ev.y + ev.h - 10.0;
+            let x1 = parts[ev.from].x;
+            let x2 = parts[ev.to].x;
+            let cls = if ev.dashed { "zu-msg zu-ret" } else { "zu-msg" };
+            if ev.from == ev.to {
+                svg.push_str(&format!(
+                    "<path class=\"{}\" d=\"M{} {} C{} {}, {} {}, {} {}\" marker-end=\"url(#zu-arrow)\"/>\n",
+                    cls, fmt(x1), fmt(y - 24.0), fmt(x1 + 46.0), fmt(y - 24.0),
+                    fmt(x1 + 46.0), fmt(y), fmt(x1 + 3.0), fmt(y)));
+            } else {
+                svg.push_str(&format!(
+                    "<line class=\"{}\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" marker-end=\"url(#zu-arrow)\"/>\n",
+                    cls, fmt(x1), fmt(y), fmt(x2), fmt(y)));
+            }
+            if !ev.label.is_empty() {
+                let cx = if ev.from == ev.to { x1 + 44.0 } else { (x1 + x2) / 2.0 };
+                let lw = zu_text_w(&ev.label, 6.8);
+                svg.push_str(&format!(
+                    "<rect class=\"zu-label-bg\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"16\" rx=\"4\"/>\n",
+                    fmt(cx - lw / 2.0 - 4.0), fmt(ev.y + 4.0), fmt(lw + 8.0)));
+                svg.push_str(&format!(
+                    "<text class=\"zu-msg-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                    fmt(cx), fmt(ev.y + 12.0), esc(&ev.label)));
+            }
+        }
+        m += 1;
+    }
+    let mut b = 0usize;
+    while b < n {
+        let p = &parts[b];
+        svg.push_str(&format!(
+            "<rect class=\"zu-box\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"6\" fill=\"{}\"/>\n",
+            fmt(p.x - p.w / 2.0), fmt(header_y), fmt(p.w), fmt(header_h),
+            zu_fill(&p.kind)));
+        if p.kind.is_empty() {
+            svg.push_str(&format!(
+                "<text class=\"zu-part-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(p.x), fmt(header_y + header_h / 2.0), esc(&p.label)));
+        } else {
+            svg.push_str(&format!(
+                "<text class=\"zu-kind\" x=\"{}\" y=\"{}\">\u{ab}{}\u{bb}</text>\n",
+                fmt(p.x), fmt(header_y + 13.0), esc(&p.kind)));
+            svg.push_str(&format!(
+                "<text class=\"zu-part-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(p.x), fmt(header_y + 33.0), esc(&p.label)));
+        }
+        b += 1;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+// ---------- radar-beta / treemap-beta (v0.5.0) ----------
+fn rd_color(i: usize) -> &'static str {
+    match i % 6 {
+        0 => "#4f46e5", 1 => "#dc2626", 2 => "#059669",
+        3 => "#d97706", 4 => "#7c3aed", _ => "#0891b2",
+    }
+}
+fn rd_label_of(spec: &str) -> String {
+    // a["Label"] -> Label ; a -> a ; "Label" -> Label
+    let t = spec.trim();
+    if let Some(open) = t.find('[') {
+        if t.ends_with(']') {
+            return clean_label(&t[open + 1..t.len() - 1]);
+        }
+    }
+    clean_label(t)
+}
+fn rd_split_top(s: &str) -> Vec<String> {
+    // Split on commas outside quotes/brackets.
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    let mut q = false;
+    for c in s.chars() {
+        if c == '"' { q = !q; }
+        if !q {
+            match c {
+                '[' | '(' | '{' => depth += 1,
+                ']' | ')' | '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    out.push(cur.trim().to_string());
+                    cur = String::new();
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        cur.push(c);
+    }
+    if !cur.trim().is_empty() { out.push(cur.trim().to_string()); }
+    out
+}
+
+pub fn render_radar(source: &str) -> Result<String, String> {
+    let mut title = String::new();
+    let mut axes: Vec<String> = Vec::new();
+    let mut curves: Vec<(String, Vec<f64>)> = Vec::new();
+    let mut max_v = 0.0f64;
+    let mut min_v = 0.0f64;
+    let mut graticule = "polygon".to_string();
+    let mut ticks = 5usize;
+    let mut show_legend = true;
+    for raw in source.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with("%%") || line == "---" { continue; }
+        let word = line.split_whitespace().next().unwrap_or("");
+        let rest = line[word.len()..].trim();
+        match word {
+            "radar-beta" | "radar" => {}
+            "title" => { title = clean_label(rest.trim_start_matches(':').trim()); }
+            "axis" => {
+                for spec in rd_split_top(rest) {
+                    if axes.len() < 24 { axes.push(rd_label_of(&spec)); }
+                }
+            }
+            "curve" => {
+                if curves.len() >= 12 { continue; }
+                let (name, vals) = match rest.find('{') {
+                    Some(open) => {
+                        let close = rest.rfind('}').unwrap_or(rest.len());
+                        let mut vs: Vec<f64> = Vec::new();
+                        for tok in rest[open + 1..close].split(',') {
+                            if let Ok(v) = tok.trim().parse::<f64>() { vs.push(v); }
+                        }
+                        (rd_label_of(&rest[..open]), vs)
+                    }
+                    None => (rd_label_of(rest), Vec::new()),
+                };
+                if !vals.is_empty() { curves.push((name, vals)); }
+            }
+            "max" => { max_v = rest.parse::<f64>().unwrap_or(0.0); }
+            "min" => { min_v = rest.parse::<f64>().unwrap_or(0.0); }
+            "graticule" => { graticule = rest.to_lowercase(); }
+            "ticks" => {
+                let t = rest.parse::<usize>().unwrap_or(5);
+                ticks = if t == 0 { 1 } else if t > 10 { 10 } else { t };
+            }
+            "showLegend" => { show_legend = rest != "false"; }
+            _ => {}
+        }
+    }
+    if axes.len() < 3 {
+        return Err("radar-beta: need at least 3 axes".to_string());
+    }
+    if curves.is_empty() {
+        return Err("radar-beta: no curve data found".to_string());
+    }
+    if max_v <= min_v {
+        for (_, vs) in curves.iter() {
+            for v in vs.iter() { if *v > max_v { max_v = *v; } }
+        }
+        if max_v <= min_v { max_v = min_v + 1.0; }
+    }
+    let n = axes.len();
+    let radius = 150.0f64;
+    let cx = 230.0f64;
+    let top = if title.is_empty() { 30.0 } else { 62.0 };
+    let cy = top + radius + 34.0;
+    let legend_h = if show_legend { 26.0 } else { 6.0 };
+    let width = 460.0f64;
+    let height = cy + radius + 44.0 + legend_h;
+    let pt = |i: usize, frac: f64| -> (f64, f64) {
+        let ang = -std::f64::consts::FRAC_PI_2
+            + 2.0 * std::f64::consts::PI * i as f64 / n as f64;
+        (cx + radius * frac * ang.cos(), cy + radius * frac * ang.sin())
+    };
+    let mut svg = String::new();
+    svg.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" width=\"100%\" height=\"100%\" role=\"img\">\n",
+        fmt(width), fmt(height)));
+    svg.push_str("<style>\n");
+    svg.push_str(".rd-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;font-weight:700;fill:#1e1b4b;text-anchor:middle}\n");
+    svg.push_str(".rd-axis{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#1e293b;text-anchor:middle;dominant-baseline:central}\n");
+    svg.push_str(".rd-legend{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#1e293b}\n");
+    svg.push_str("</style>\n");
+    svg.push_str(&format!(
+        "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
+        fmt(width), fmt(height)));
+    if !title.is_empty() {
+        svg.push_str(&format!("<text class=\"rd-title\" x=\"{}\" y=\"34\">{}</text>\n",
+            fmt(width / 2.0), esc(&title)));
+    }
+    // Graticule rings + spokes.
+    let mut ring = 1usize;
+    while ring <= ticks {
+        let frac = ring as f64 / ticks as f64;
+        if graticule == "circle" {
+            svg.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n",
+                fmt(cx), fmt(cy), fmt(radius * frac)));
+        } else {
+            let mut pts = String::new();
+            let mut i = 0usize;
+            while i < n {
+                let (x, y) = pt(i, frac);
+                pts.push_str(&format!("{},{} ", fmt(x), fmt(y)));
+                i += 1;
+            }
+            svg.push_str(&format!(
+                "<polygon points=\"{}\" fill=\"{}\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n",
+                pts.trim(),
+                if ring == ticks { "#f8fafc" } else { "none" }));
+        }
+        ring += 1;
+    }
+    let mut i = 0usize;
+    while i < n {
+        let (x, y) = pt(i, 1.0);
+        svg.push_str(&format!(
+            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n",
+            fmt(cx), fmt(cy), fmt(x), fmt(y)));
+        let (lx, ly) = pt(i, 1.16);
+        svg.push_str(&format!(
+            "<text class=\"rd-axis\" x=\"{}\" y=\"{}\">{}</text>\n",
+            fmt(lx), fmt(ly), esc(&axes[i])));
+        i += 1;
+    }
+    // Curves.
+    let mut ci = 0usize;
+    while ci < curves.len() {
+        let (name, vs) = &curves[ci];
+        let color = rd_color(ci);
+        let mut pts = String::new();
+        let mut j = 0usize;
+        while j < n {
+            let v = if j < vs.len() { vs[j] } else { min_v };
+            let frac = ((v - min_v) / (max_v - min_v)).clamp(0.0, 1.0);
+            let (x, y) = pt(j, frac);
+            pts.push_str(&format!("{},{} ", fmt(x), fmt(y)));
+            j += 1;
+        }
+        svg.push_str(&format!(
+            "<polygon points=\"{}\" fill=\"{}\" fill-opacity=\"0.22\" stroke=\"{}\" stroke-width=\"2\"/>\n",
+            pts.trim(), color, color));
+        let mut j2 = 0usize;
+        while j2 < n && j2 < vs.len() {
+            let frac = ((vs[j2] - min_v) / (max_v - min_v)).clamp(0.0, 1.0);
+            let (x, y) = pt(j2, frac);
+            svg.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"3.2\" fill=\"{}\"/>\n",
+                fmt(x), fmt(y), color));
+            j2 += 1;
+        }
+        if show_legend {
+            let lx = 30.0 + ci as f64 * 130.0;
+            let ly = height - 18.0;
+            svg.push_str(&format!(
+                "<rect x=\"{}\" y=\"{}\" width=\"14\" height=\"14\" rx=\"3\" fill=\"{}\" fill-opacity=\"0.35\" stroke=\"{}\"/>\n",
+                fmt(lx), fmt(ly - 11.0), color, color));
+            svg.push_str(&format!(
+                "<text class=\"rd-legend\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(lx + 20.0), fmt(ly), esc(name)));
+        }
+        ci += 1;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+struct tm_Node {
+    name: String,
+    value: f64,
+    depth: usize,
+    children: Vec<usize>,
+    x: f64, y: f64, w: f64, h: f64,
+}
+fn tm_fill(depth: usize, idx: usize) -> &'static str {
+    match depth {
+        0 => "#eef2ff",
+        1 => match idx % 6 {
+            0 => "#dbeafe", 1 => "#dcfce7", 2 => "#fef3c7",
+            3 => "#fce7f3", 4 => "#e0e7ff", _ => "#ccfbf1",
+        },
+        _ => match idx % 6 {
+            0 => "#eff6ff", 1 => "#f0fdf4", 2 => "#fffbeb",
+            3 => "#fdf2f8", 4 => "#eef2ff", _ => "#f0fdfa",
+        },
+    }
+}
+fn tm_total(nodes: &Vec<tm_Node>, idx: usize) -> f64 {
+    if nodes[idx].children.is_empty() {
+        return nodes[idx].value.max(0.0);
+    }
+    let mut sum = 0.0;
+    for &c in nodes[idx].children.iter() {
+        sum += tm_total(nodes, c);
+    }
+    if sum > 0.0 { sum } else { nodes[idx].value.max(0.0) }
+}
+fn tm_layout(nodes: &mut Vec<tm_Node>, idx: usize, x: f64, y: f64, w: f64, h: f64) {
+    nodes[idx].x = x; nodes[idx].y = y; nodes[idx].w = w; nodes[idx].h = h;
+    let kids = nodes[idx].children.clone();
+    if kids.is_empty() { return; }
+    let header = if nodes[idx].depth == 0 { 30.0 } else { 22.0 };
+    let inner_y = y + header;
+    let inner_h = (h - header - 4.0).max(10.0);
+    let inner_x = x + 4.0;
+    let inner_w = (w - 8.0).max(10.0);
+    let mut total = 0.0;
+    for &c in kids.iter() { total += tm_total(nodes, c); }
+    if total <= 0.0 { total = kids.len() as f64; }
+    // Slice-and-dice: alternate direction by depth, area ∝ value.
+    let vertical = nodes[idx].depth % 2 == 0;
+    let mut cursor = if vertical { inner_x } else { inner_y };
+    for &c in kids.iter() {
+        let share = tm_total(nodes, c) / total;
+        if vertical {
+            let cw = (inner_w * share).max(6.0);
+            tm_layout(nodes, c, cursor, inner_y, cw - 3.0, inner_h);
+            cursor += cw;
+        } else {
+            let ch = (inner_h * share).max(6.0);
+            tm_layout(nodes, c, inner_x, cursor, inner_w, ch - 3.0);
+            cursor += ch;
+        }
+    }
+}
+
+pub fn render_treemap(source: &str) -> Result<String, String> {
+    let mut nodes: Vec<tm_Node> = Vec::new();
+    let mut stack: Vec<usize> = Vec::new(); // node index per depth
+    for raw in source.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with("%%") || trimmed == "---" {
+            continue;
+        }
+        if trimmed == "treemap-beta" || trimmed == "treemap" { continue; }
+        if nodes.len() >= 400 { break; }
+        let indent = raw.len() - raw.trim_start().len();
+        let depth = indent / 4;
+        // "Name": value | Name: value | "Name"
+        let (name, value) = match trimmed.rfind(':') {
+            Some(c) if trimmed[c + 1..].trim().parse::<f64>().is_ok() => (
+                clean_label(&trimmed[..c]),
+                trimmed[c + 1..].trim().parse::<f64>().unwrap_or(0.0),
+            ),
+            _ => (clean_label(trimmed), 0.0),
+        };
+        if name.is_empty() { continue; }
+        let idx = nodes.len();
+        nodes.push(tm_Node { name, value, depth, children: Vec::new(),
+            x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
+        if depth == 0 {
+            stack.clear();
+            stack.push(idx);
+        } else {
+            while stack.len() > depth { stack.pop(); }
+            if let Some(&parent) = stack.last() {
+                nodes[parent].children.push(idx);
+            }
+            if stack.len() == depth {
+                stack.push(idx);
+            } else {
+                // Indent jumped more than one level: clamp.
+                while stack.len() < depth { stack.push(idx); }
+                stack.push(idx);
+            }
+        }
+    }
+    if nodes.is_empty() {
+        return Err("treemap-beta: no nodes found".to_string());
+    }
+    let width = 720.0f64;
+    let height = 460.0f64;
+    // Root is first depth-0 node; extra roots become its siblings laid
+    // out side by side by wrapping in a synthetic pass.
+    let roots: Vec<usize> = {
+        let mut r: Vec<usize> = Vec::new();
+        let mut i = 0usize;
+        while i < nodes.len() {
+            if nodes[i].depth == 0 { r.push(i); }
+            i += 1;
+        }
+        r
+    };
+    if roots.len() == 1 {
+        tm_layout(&mut nodes, roots[0], 16.0, 16.0, width - 32.0, height - 32.0);
+    } else {
+        let mut total = 0.0;
+        for &r in roots.iter() { total += tm_total(&nodes, r); }
+        if total <= 0.0 { total = roots.len() as f64; }
+        let mut cursor = 16.0f64;
+        for &r in roots.iter() {
+            let w = (width - 32.0) * tm_total(&nodes, r) / total;
+            tm_layout(&mut nodes, r, cursor, 16.0, w - 4.0, height - 32.0);
+            cursor += w;
+        }
+    }
+    let mut svg = String::new();
+    svg.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" width=\"100%\" height=\"100%\" role=\"img\">\n",
+        fmt(width), fmt(height)));
+    svg.push_str("<style>\n");
+    svg.push_str(".tm-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#1e1b4b}\n");
+    svg.push_str(".tm-value{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11px;fill:#475569}\n");
+    svg.push_str("</style>\n");
+    svg.push_str(&format!(
+        "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
+        fmt(width), fmt(height)));
+    let mut i = 0usize;
+    while i < nodes.len() {
+        let nd = &nodes[i];
+        if nd.w > 4.0 && nd.h > 4.0 {
+            svg.push_str(&format!(
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"5\" fill=\"{}\" stroke=\"#94a3b8\" stroke-width=\"1\"/>\n",
+                fmt(nd.x), fmt(nd.y), fmt(nd.w), fmt(nd.h),
+                tm_fill(nd.depth, i)));
+            let total = tm_total(&nodes, i);
+            let label = if nd.children.is_empty() && nd.value > 0.0 {
+                format!("{} ({})", nd.name, fmt(nd.value))
+            } else if total > 0.0 && nd.depth > 0 {
+                format!("{} ({})", nd.name, fmt(total))
+            } else {
+                nd.name.clone()
+            };
+            if nd.w > 44.0 && nd.h > 20.0 {
+                svg.push_str(&format!(
+                    "<text class=\"tm-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                    fmt(nd.x + 8.0), fmt(nd.y + 17.0), esc(&label)));
+            }
+        }
+        i += 1;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
 }

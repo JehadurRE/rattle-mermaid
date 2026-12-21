@@ -11,15 +11,13 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (23 types: flowchart, sequence,
   for f in tests/*.mmd examples/*.mmd; do ./build/rattle-mermaid "$f" -o "${f%.mmd}.svg"; done
   then review the diff before committing.
 - Never claim proved/verified builds unless a proved build actually ran.
-  Default/release builds are unproved. Current version: 0.5.0 in development (latest published release v0.4.0; do not claim v0.5.0 proved/released until JR verifies and tags). A --proved
+  Default/release builds are unproved. Current version: 0.5.0 (latest published release). A --proved
   build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
   19.63 s, 2.56 GiB peak RSS, 994,224-byte binary, main.verdict
   generated, on the 9,097-line 10-diagram codebase). A --proved build
   of v0.4.0 was verified by JR 21 Dec 2026 on commit 4613cf2 (exit 0,
   zero proof errors, 36.0 s, 3.48 GiB peak RSS, 1,642,040-byte binary,
-  18,276-line 20-diagram codebase; 95 tests ok). v0.4.0 is the latest
-  published release; its attached binary is the --release build
-  (2,879,584 bytes), not the proved build.
+  18,276-line 20-diagram codebase; 95 tests ok). A --proved build of v0.5.0 was verified by JR 21 Dec 2026 on commit a14f5ed (exit 0, zero proof errors, 36.4 s, 3.67 GiB peak RSS, 1,825,624-byte binary, 20,176 lines; 142 tests ok).
 - Benchmarks in README must be measured, never estimated. Say "not measured"
   when something was not measured.
 

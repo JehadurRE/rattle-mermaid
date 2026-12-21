@@ -12,7 +12,7 @@ inputs:
   version:
     description: Pinned rattle-mermaid release tag to download
     required: false
-    default: v0.7.0
+    default: v0.7.1
   input:
     description: Mermaid .mmd file to render (or Markdown file with markdown=true)
     required: true

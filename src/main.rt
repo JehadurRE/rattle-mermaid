@@ -22254,7 +22254,7 @@ pub fn render_wardley(source: &str) -> Result<String, String> {
 // from the embedded <style>, markers, dash patterns, opacity,
 // rotate/translate/scale transforms) plus a PNG encoder (filter
 // choice + fixed-Huffman DEFLATE with LZ77, stored-block fallback).
-// Text uses embedded glyph outlines (see PNG_FONT below): Latin,
+// Text uses embedded glyph outlines (see PNG_FONT_A/PNG_FONT_B below): Latin,
 // Latin-1, common symbols/arrows and the Bengali block. Bengali gets
 // real conjunct ligature shaping (v0.7.1): HarfBuzz-shaped Noto Sans
 // Bengali ligature outlines for 189 conjunct/ya-phala/ra-phala/reph
@@ -23343,7 +23343,7 @@ fn png_font_blob() -> Vec<u8> {
         table[alpha[i] as usize] = i as i32;
         i += 1;
     }
-    let chars: Vec<char> = PNG_FONT.chars().collect();
+    let chars: Vec<char> = format!("{}{}", PNG_FONT_A, PNG_FONT_B).chars().collect();
     let mut out: Vec<u8> = Vec::new();
     let mut j = 0usize;
     while j + 5 <= chars.len() {
@@ -23987,7 +23987,7 @@ fn png_bn_emit_cons(
 
 // ----- Bengali ligature table (v0.7.1) -----
 // Real Noto Sans Bengali ligature outlines, HarfBuzz-shaped at
-// codegen time and embedded in PNG_FONT under synthetic codepoints
+// codegen time and embedded in PNG_FONT_A/PNG_FONT_B under synthetic codepoints
 // 0xF0000+ (never runtime font files). Per cluster: ligature glyph,
 // ি/ী variant glyphs, and ু/ূ/ৃ/ঁ variant glyphs with the mark's
 // absolute x position (em) from the cluster start, so matras attach
@@ -25374,7 +25374,9 @@ fn svg_to_png(svg: &str) -> Result<Vec<u8>, String> {
     Ok(png)
 }
 
-const PNG_FONT: &str = concat!(
+// Split into two constants: Rattle's --proved build rejects a single
+// string constant over ~65,536 chars; each half stays under 60,000.
+const PNG_FONT_A: &str = concat!(
     "`QE)#F]HW#fXSU,S?`P#jE#i.I*2@/7dH>#P,;%$+>iO#N4}.?vU7q2G({%#._2'#VJlF##P1N#7*$l:QSBF)0>>p<{L7,=}-.p<",
     "}L7,=okC^)7E-(;{kC^)l^G,=`=>p<'_G,=`=>p<CSBF)Sj#N#g-.+#16O6N]C3i#^94%$]`S)%:2h,':.#_)Mh9G)IX?o%zTfcB",
     "(%6W%_w.V%:{Z)&(0:Y'=t3.(f]0+&j5x'$'lc%#fTgk#=0g?%bRBr'E<kn$L}F,'mb>'$G9WA%b;g?%/)(n%jrgo&?1KF)V2lr'",
@@ -25799,6 +25801,9 @@ const PNG_FONT: &str = concat!(
     "W+U##sXP&#bNDd+iP;Y&:7j=$:ZtF)s^}^);ky+'+;e3+T+=(%PL/>$P1iH*wb'a*pMy+'C=5W&_iX'#-LD}#Q8G5L.Di(1Uq(t&",
     "/(yt(=[(jEB2:f,V`u./#L7t(/UNk9E6C`(TB8a*N82m$;p0_#U0;A&S#%k#CGY'#VH4*HI`LOMp39##LZ$##}[P&#T7/2),$(V$",
     "@4m@&v]w?%8KqV%NP&,'b,z+'u`Bf+T1j=$:ZtF)s^}^);ky+'+;e3+T+=(%PL/>$P1iH*wb'a*pMy+'C=5W&_iX'#5c+0UY#Nl#",
+);
+
+const PNG_FONT_B: &str = concat!(
     "G@8*/xd8VG.Di(1jsW>$=ZXn%hiPH*c1^q&4$NQ#M7)&#?n^'%T9{Z's1t$#^y@W&^`8F#;9{#-gNGY%.mV7,87$+#W5&k#']1M+",
     "7od:[co<%$qfF,'4{;##5s%:##>Wa#[r?z#+*qH*0,Zn$0Ctd,9N|S$b*P+'VFz+&6V^@Sy7$##jhEv(x#Xt(UCR<$]^k},],DS#",
     "7%o2*/K-E'C(xo&tNR<$Ty0#-D}g'$-%o2*GdOC'MZ$##jHB##b}OH#7KP<-NiZZ'X?;Y&^`8F#;9{#-gNGY%.mV7,87$+#W5&k#",

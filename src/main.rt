@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 
-const USAGE: &str = "rattle-mermaid 0.5.0 — Mermaid diagrams to SVG, in 100% Rattle
+const USAGE: &str = "rattle-mermaid 0.6.0 — Mermaid diagrams to SVG/PNG, in 100% Rattle
 
 USAGE:
     rattle-mermaid [OPTIONS] [FILE]
@@ -22,14 +22,18 @@ ARGS:
 
 OPTIONS:
     -i, --input <FILE>    Input .mmd file (mmdc-compatible; '-' = stdin)
-    -o, --output <FILE>   Write SVG to FILE instead of stdout
+    -o, --output <FILE>   Write to FILE instead of stdout (.png = PNG)
     -t, --theme <NAME>    default|dark|forest|neutral|github-light|github-dark
     -b, --backgroundColor <C>  transparent or #hex background (mmdc)
-    -w, --width <PX>      SVG width in px (mmdc)
-    -H, --height <PX>     SVG height in px (mmdc)
-    -s, --scale <FLOAT>   Scale SVG width/height (mmdc)
+    -w, --width <PX>      Output width in px (mmdc; PNG pixels)
+    -H, --height <PX>     Output height in px (mmdc; PNG pixels)
+    -s, --scale <FLOAT>   Scale output width/height (mmdc)
     -c, --configFile <JSON>  Mermaid config JSON: theme, themeVariables,
                           backgroundColor, flowchart.curve (mmdc)
+        --format <FMT>    Output format: svg (default) or png (native
+                          rasterizer, no Chromium; -o out.png implies png)
+        --watch           Re-render on input change (poll 250ms, Ctrl-C
+                          exits 0; render errors keep watching)
         --transparent     Omit background rect
         --check           Validate only: exit 0 valid, 1 with line:col error
         --markdown <FILE> Render every ```mermaid fence in a Markdown file
@@ -41,6 +45,8 @@ EXAMPLES:
     rattle-mermaid diagram.mmd > diagram.svg
     rattle-mermaid -i diagram.mmd -o diagram.svg -t dark -b transparent
     cat diagram.mmd | rattle-mermaid -o diagram.svg
+    rattle-mermaid -i diagram.mmd -o diagram.png -s 2
+    rattle-mermaid -i diagram.mmd -o diagram.svg --watch
 ";
 
 #[derive(Clone, PartialEq)]
@@ -131,6 +137,7 @@ struct ClassDef {
 struct Diagram {
     direction: String, // TD, TB, BT, LR, RL
     nodes: Vec<Node>,
+    node_table: Vec<i32>, // open-addressing id -> node index (-1 empty)
     edges: Vec<Edge>,
     groups: Vec<Group>,
     classes: Vec<ClassDef>,
@@ -150,6 +157,7 @@ struct CliOpts {
     cfg_text: String,
     cfg_line: String,
     cfg_curve: String,
+    format: String, // "", "svg", or "png"
 }
 
 fn main() {
@@ -161,8 +169,10 @@ fn main() {
         width: 0.0, height: 0.0, scale: 0.0,
         cfg_primary: String::new(), cfg_text: String::new(),
         cfg_line: String::new(), cfg_curve: String::new(),
+        format: String::new(),
     };
     let mut check_only = false;
+    let mut watch = false;
     let mut markdown_path: Option<String> = None;
     let mut out_dir = String::from(".");
     let mut i = 1usize;
@@ -189,7 +199,7 @@ fn main() {
         };
         match flag.as_str() {
             "-h" | "--help" => { print!("{}", USAGE); return; }
-            "-V" | "--version" => { println!("rattle-mermaid 0.5.0"); return; }
+            "-V" | "--version" => { println!("rattle-mermaid 0.6.0"); return; }
             "-i" | "--input" => { input_path = Some(value(&mut i)); }
             "-o" | "--output" => { output_path = Some(value(&mut i)); }
             "-t" | "--theme" => { opts.theme = value(&mut i); }
@@ -203,6 +213,8 @@ fn main() {
             }
             "--markdown" => { markdown_path = Some(value(&mut i)); }
             "--out-dir" => { out_dir = value(&mut i); }
+            "--format" => { opts.format = value(&mut i).to_lowercase(); }
+            "--watch" => { watch = true; }
             "--transparent" => { opts.transparent = true; }
             "--check" => { check_only = true; }
             _ => {
@@ -237,8 +249,39 @@ fn main() {
         eprintln!("error: backgroundColor must be 'transparent' or a #hex colour, got '{}'", opts.background);
         std::process::exit(2);
     }
+    if !opts.format.is_empty() && opts.format != "svg" && opts.format != "png" {
+        eprintln!("error: unknown format '{}' (expected svg or png)", opts.format);
+        std::process::exit(2);
+    }
+    // Effective format: --format wins, else a .png -o path means PNG.
+    let want_png = if !opts.format.is_empty() {
+        opts.format == "png"
+    } else {
+        output_path
+            .as_deref()
+            .map(|p| p.to_lowercase().ends_with(".png"))
+            .unwrap_or(false)
+    };
+    if watch && check_only {
+        eprintln!("error: --watch and --check cannot be combined");
+        std::process::exit(2);
+    }
     if let Some(md) = markdown_path {
-        std::process::exit(run_markdown(&md, &out_dir, &opts, check_only));
+        if watch {
+            std::process::exit(run_watch_markdown(&md, &out_dir, &opts, want_png));
+        }
+        std::process::exit(run_markdown(&md, &out_dir, &opts, check_only, want_png));
+    }
+    if watch {
+        match input_path {
+            Some(p) if p != "-" => {
+                std::process::exit(run_watch(&p, output_path.as_deref(), &opts, want_png));
+            }
+            _ => {
+                eprintln!("error: --watch needs an input file (-i FILE)");
+                std::process::exit(2);
+            }
+        }
     }
     let source = match input_path {
         None => read_stdin(),
@@ -262,17 +305,17 @@ fn main() {
             std::process::exit(1);
         }
     }
-    match render_source(&source, &opts) {
-        Ok(svg) => {
+    match render_bytes(&source, &opts, want_png) {
+        Ok(bytes) => {
             if check_only { return; }
             match output_path {
                 Some(p) => {
-                    if let Err(e) = std::fs::write(&p, svg.as_bytes()) {
+                    if let Err(e) = std::fs::write(&p, &bytes) {
                         eprintln!("error: cannot write {}: {}", p, e);
                         std::process::exit(1);
                     }
                 }
-                None => { let _ = std::io::stdout().write_all(svg.as_bytes()); }
+                None => { let _ = std::io::stdout().write_all(&bytes); }
             }
         }
         Err(msg) => {
@@ -518,6 +561,16 @@ fn render_source(source: &str, opts: &CliOpts) -> Result<String, String> {
     Ok(apply_size(&bg, opts.width, opts.height, opts.scale))
 }
 
+/// Render to SVG bytes, or PNG bytes via the native rasterizer.
+fn render_bytes(source: &str, opts: &CliOpts, want_png: bool) -> Result<Vec<u8>, String> {
+    let svg = render_source(source, opts)?;
+    if want_png {
+        svg_to_png(&svg)
+    } else {
+        Ok(svg.into_bytes())
+    }
+}
+
 /// Recolour the full-canvas background rect (mmdc -b #hex).
 fn apply_background(svg: &str, theme: &str, bg: &str) -> String {
     let mut out = svg.replace("#ffffff", bg).replace("#FFFFFF", bg);
@@ -579,7 +632,7 @@ fn error_position(source: &str, _msg: &str) -> (usize, usize) {
     (1, 1)
 }
 
-fn run_markdown(path: &str, out_dir: &str, opts: &CliOpts, check_only: bool) -> i32 {
+fn run_markdown(path: &str, out_dir: &str, opts: &CliOpts, check_only: bool, want_png: bool) -> i32 {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) => { eprintln!("error: cannot read {}: {}", path, e); return 1; }
@@ -614,11 +667,12 @@ fn run_markdown(path: &str, out_dir: &str, opts: &CliOpts, check_only: bool) -> 
                     continue;
                 }
             }
-            match render_source(&buf, opts) {
-                Ok(svg) => {
+            match render_bytes(&buf, opts, want_png) {
+                Ok(bytes) => {
                     if !check_only {
-                        let out = format!("{}/diagram-{}.svg", out_dir.trim_end_matches('/'), count);
-                        if let Err(e) = std::fs::write(&out, svg.as_bytes()) {
+                        let ext = if want_png { "png" } else { "svg" };
+                        let out = format!("{}/diagram-{}.{}", out_dir.trim_end_matches('/'), count, ext);
+                        if let Err(e) = std::fs::write(&out, &bytes) {
                             eprintln!("error: cannot write {}: {}", out, e);
                             failed += 1;
                         } else {
@@ -642,6 +696,152 @@ fn run_markdown(path: &str, out_dir: &str, opts: &CliOpts, check_only: bool) -> 
         return 1;
     }
     if failed > 0 { 1 } else { 0 }
+}
+
+// ---------- --watch live reload (v0.6.0) ----------
+// Polls the input file every 250ms and re-renders on content change.
+// Render errors are reported and watching continues. SIGINT/SIGTERM
+// exit cleanly with code 0 via std::signal (subscribed before any
+// thread starts, as the runtime requires).
+
+fn watch_timestamp() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
+    format!("{:02}:{:02}:{:02} UTC", h, m, s)
+}
+
+/// Subscribe to SIGINT/SIGTERM; returns a flag the signal thread sets.
+/// Must be called before spawning any other thread.
+fn watch_signal_flag() -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    match std::signal::Signals::new(&[
+        std::signal::Signal::Interrupt,
+        std::signal::Signal::Terminate,
+    ]) {
+        Ok(mut signals) => {
+            let flag2 = flag.clone();
+            std::thread::spawn(move || {
+                let _ = signals.wait();
+                flag2.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+        }
+        Err(e) => {
+            eprintln!("watch: warning: cannot subscribe to SIGINT ({}); Ctrl-C will terminate", e);
+        }
+    }
+    flag
+}
+
+fn watch_stopped(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> bool {
+    flag.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn run_watch(input: &str, output: Option<&str>, opts: &CliOpts, want_png: bool) -> i32 {
+    let stop = watch_signal_flag();
+    let out_label = output.unwrap_or("stdout");
+    eprintln!(
+        "[{}] watch: {} -> {} (poll 250ms, Ctrl-C to stop)",
+        watch_timestamp(), input, out_label
+    );
+    let mut last: Option<String> = None;
+    loop {
+        if watch_stopped(&stop) {
+            eprintln!("[{}] watch: stopped", watch_timestamp());
+            return 0;
+        }
+        match std::fs::read_to_string(input) {
+            Ok(source) => {
+                if last.as_deref() != Some(source.as_str()) {
+                    last = Some(source.clone());
+                    match render_bytes(&source, opts, want_png) {
+                        Ok(bytes) => {
+                            let write_result = match output {
+                                Some(p) => std::fs::write(p, &bytes),
+                                None => std::io::stdout().write_all(&bytes),
+                            };
+                            match write_result {
+                                Ok(()) => eprintln!(
+                                    "[{}] watch: rendered {} ({} bytes)",
+                                    watch_timestamp(), out_label, bytes.len()
+                                ),
+                                Err(e) => eprintln!(
+                                    "[{}] watch: error: cannot write {}: {}",
+                                    watch_timestamp(), out_label, e
+                                ),
+                            }
+                        }
+                        Err(msg) => {
+                            let (line, col) = error_position(&source, &msg);
+                            eprintln!(
+                                "[{}] watch: error: {}:{}: {} (still watching)",
+                                watch_timestamp(), line, col, msg
+                            );
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                if last.is_some() || last.is_none() {
+                    // Report once per disappearance, keep watching.
+                    if last.as_deref() != Some("") {
+                        eprintln!(
+                            "[{}] watch: error: cannot read {}: {} (still watching)",
+                            watch_timestamp(), input, e
+                        );
+                        last = Some(String::new());
+                    }
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
+fn run_watch_markdown(path: &str, out_dir: &str, opts: &CliOpts, want_png: bool) -> i32 {
+    let stop = watch_signal_flag();
+    eprintln!(
+        "[{}] watch: {} -> {}/diagram-*.{} (poll 250ms, Ctrl-C to stop)",
+        watch_timestamp(),
+        path,
+        out_dir.trim_end_matches('/'),
+        if want_png { "png" } else { "svg" }
+    );
+    let mut last: Option<String> = None;
+    loop {
+        if watch_stopped(&stop) {
+            eprintln!("[{}] watch: stopped", watch_timestamp());
+            return 0;
+        }
+        match std::fs::read_to_string(path) {
+            Ok(text) => {
+                if last.as_deref() != Some(text.as_str()) {
+                    last = Some(text);
+                    let code = run_markdown(path, out_dir, opts, false, want_png);
+                    if code == 0 {
+                        eprintln!("[{}] watch: rendered fences from {}", watch_timestamp(), path);
+                    } else {
+                        eprintln!(
+                            "[{}] watch: error rendering {} (still watching)",
+                            watch_timestamp(), path
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                if last.as_deref() != Some("") {
+                    eprintln!(
+                        "[{}] watch: error: cannot read {}: {} (still watching)",
+                        watch_timestamp(), path, e
+                    );
+                    last = Some(String::new());
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 // %%{init: {...}}%% directives: theme, themeVariables primaryColor/
@@ -716,8 +916,13 @@ fn apply_theme(svg: &str, theme: &str, transparent: bool, init: &(String, String
             ("#713f12", text), ("#92400e", text), ("#b45309", text),
         ];
         for (from, to) in pairs {
-            out = out.replace(from, to);
-            out = out.replace(&from.to_uppercase(), to);
+            if out.contains(from) {
+                out = out.replace(from, to);
+            }
+            let upper = from.to_uppercase();
+            if out.contains(&upper) {
+                out = out.replace(&upper, to);
+            }
         }
     }
     // themeVariables overrides (win over the theme palette too: the
@@ -770,15 +975,32 @@ fn read_stdin() -> String {
 
 // ---------- parsing ----------
 
-fn find_node(d: &Diagram, id: &str) -> Option<usize> {
-    let mut i = 0usize;
-    while i < d.nodes.len() {
-        if d.nodes[i].id == id {
-            return Some(i);
-        }
-        i += 1;
+fn node_id_hash(id: &str) -> u64 {
+    // FNV-1a; fixed seed keeps layout deterministic.
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in id.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
     }
-    None
+    h
+}
+
+fn find_node(d: &Diagram, id: &str) -> Option<usize> {
+    if d.node_table.is_empty() {
+        return None;
+    }
+    let mask = d.node_table.len() - 1;
+    let mut slot = (node_id_hash(id) as usize) & mask;
+    loop {
+        let idx = d.node_table[slot];
+        if idx < 0 {
+            return None;
+        }
+        if d.nodes[idx as usize].id == id {
+            return Some(idx as usize);
+        }
+        slot = (slot + 1) & mask;
+    }
 }
 
 fn ensure_node(d: &mut Diagram, id: &str, group: i32) -> usize {
@@ -787,6 +1009,21 @@ fn ensure_node(d: &mut Diagram, id: &str, group: i32) -> usize {
         // declared outside a subgraph never joins it by being referenced
         // inside the block, and vice versa.
         return i;
+    }
+    // Grow at 70% load.
+    if (d.nodes.len() + 1) * 10 >= d.node_table.len() * 7 {
+        let mut table: Vec<i32> = vec![-1; d.node_table.len() * 2];
+        let mask = table.len() - 1;
+        let mut i = 0usize;
+        while i < d.nodes.len() {
+            let mut slot = (node_id_hash(&d.nodes[i].id) as usize) & mask;
+            while table[slot] >= 0 {
+                slot = (slot + 1) & mask;
+            }
+            table[slot] = i as i32;
+            i += 1;
+        }
+        d.node_table = table;
     }
     d.nodes.push(Node {
         id: id.to_string(),
@@ -808,7 +1045,14 @@ fn ensure_node(d: &mut Diagram, id: &str, group: i32) -> usize {
         w: 0.0,
         h: 0.0,
     });
-    d.nodes.len() - 1
+    let idx = d.nodes.len() - 1;
+    let mask = d.node_table.len() - 1;
+    let mut slot = (node_id_hash(id) as usize) & mask;
+    while d.node_table[slot] >= 0 {
+        slot = (slot + 1) & mask;
+    }
+    d.node_table[slot] = idx as i32;
+    idx
 }
 
 fn clean_label(raw: &str) -> String {
@@ -1115,6 +1359,7 @@ fn parse(source: &str) -> Result<Diagram, String> {
         groups: Vec::new(),
         classes: Vec::new(),
         link_styles: Vec::new(),
+        node_table: vec![-1; 64],
     };
     let mut group_stack: Vec<i32> = Vec::new();
     // Split into statements on newlines and semicolons, but never inside
@@ -1208,7 +1453,13 @@ fn parse(source: &str) -> Result<Diagram, String> {
         ));
     }
     for stmt in statements {
-        let lower = stmt.to_lowercase();
+        // Only directive keywords (<=10 chars) are matched against the
+        // lowercased head; lowercasing whole statements was wasteful.
+        let mut head_end = stmt.len().min(16);
+        while head_end > 0 && !stmt.is_char_boundary(head_end) {
+            head_end -= 1;
+        }
+        let lower = stmt[..head_end].to_lowercase();
         if lower.starts_with("flowchart") || lower.starts_with("graph") {
             let words: Vec<&str> = stmt.split_whitespace().collect();
             if words.len() >= 2 {
@@ -1532,16 +1783,17 @@ fn label_lines(label: &str) -> Vec<String> {
 }
 
 fn node_size(node: &Node) -> (f64, f64) {
-    let lines = label_lines(&node.label);
     let mut max_chars = 0usize;
-    for line in lines.iter() {
+    let mut n_lines = 0usize;
+    for line in node.label.split('\n') {
+        n_lines += 1;
         let n = line.chars().count();
         if n > max_chars {
             max_chars = n;
         }
     }
     let text_w = max_chars as f64 * 8.0 + 28.0;
-    let text_h = 30.0 + lines.len() as f64 * 18.0;
+    let text_h = 30.0 + n_lines as f64 * 18.0;
     match node.shape {
         Shape::Diamond | Shape::Hexagon => ((text_w * 1.45).max(96.0), (text_h * 1.5).max(64.0)),
         Shape::Circle => {
@@ -1562,15 +1814,27 @@ fn is_directed(e: &Edge) -> bool {
 /// adjacent instead of at layer 0. Marks back_edge on edges.
 fn assign_layers(d: &mut Diagram) {
     let n = d.nodes.len();
-    // DFS to find back-edges among directed edges.
-    let mut state: Vec<i32> = vec![0; n]; // 0 unvisited, 1 in stack, 2 done
-    // Roots: directed indegree 0 first, then any unvisited node.
+    // Adjacency: directed out-edges per node, in edge order. (v0.6.0
+    // perf: the DFS used to rescan and clone every edge per node.)
+    let mut out_edges: Vec<Vec<usize>> = vec![Vec::new(); n];
     let mut indeg: Vec<usize> = vec![0; n];
-    for e in d.edges.iter() {
-        if is_directed(e) && e.from != e.to {
-            indeg[e.to] += 1;
+    let mut assigned: Vec<bool> = vec![false; n];
+    let mut ei = 0usize;
+    while ei < d.edges.len() {
+        let e = &d.edges[ei];
+        if is_directed(e) {
+            assigned[e.from] = true;
+            assigned[e.to] = true;
+            if e.from != e.to {
+                out_edges[e.from].push(ei);
+                indeg[e.to] += 1;
+            }
         }
+        ei += 1;
     }
+    // DFS to find back-edges among directed edges. Roots: directed
+    // indegree 0 first, then any unvisited node.
+    let mut state: Vec<i32> = vec![0; n]; // 0 unvisited, 1 in stack, 2 done
     let mut roots: Vec<usize> = Vec::new();
     let mut i = 0usize;
     while i < n {
@@ -1588,62 +1852,93 @@ fn assign_layers(d: &mut Diagram) {
         if state[root] != 0 {
             continue;
         }
-        // Iterative DFS with explicit stack of (node, next edge index).
+        // Iterative DFS with explicit stack of (node, next out-edge).
         let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
         state[root] = 1;
-        while let Some(&(node, ei)) = stack.last() {
-            if ei >= d.edges.len() {
+        while let Some(&(node, oi)) = stack.last() {
+            if oi >= out_edges[node].len() {
                 state[node] = 2;
                 stack.pop();
                 continue;
             }
             let top = stack.len() - 1;
             stack[top].1 += 1;
-            let e = d.edges[ei].clone();
-            if e.from != node || !is_directed(&e) || e.from == e.to {
-                continue;
-            }
-            if state[e.to] == 1 {
-                d.edges[ei].back_edge = true;
-            } else if state[e.to] == 0 {
-                state[e.to] = 1;
-                stack.push((e.to, 0));
+            let eidx = out_edges[node][oi];
+            let to = d.edges[eidx].to;
+            if state[to] == 1 {
+                d.edges[eidx].back_edge = true;
+            } else if state[to] == 0 {
+                state[to] = 1;
+                stack.push((to, 0));
             }
         }
     }
-    // Longest-path layers on the DAG of non-back directed edges (Kahn-ish
-    // relaxation; DAG so it terminates within n passes).
-    let mut assigned: Vec<bool> = vec![false; n];
-    let mut i2 = 0usize;
-    while i2 < n {
-        // A node participates in directed layout if it has any directed edge.
-        let mut has_directed = false;
-        for e in d.edges.iter() {
-            if is_directed(e) && (e.from == i2 || e.to == i2) {
-                has_directed = true;
-            }
-        }
-        assigned[i2] = has_directed;
-        i2 += 1;
-    }
-    let mut iter = 0usize;
-    while iter < n {
-        let mut changed = false;
+    // Longest-path layers on the DAG of non-back directed edges
+    // (Kahn topological order; layer values are order-independent).
+    {
+        let mut deg: Vec<usize> = vec![0; n];
         let mut e = 0usize;
         while e < d.edges.len() {
-            let edge = d.edges[e].clone();
-            if is_directed(&edge) && !edge.back_edge && edge.from != edge.to {
-                if d.nodes[edge.to].layer < d.nodes[edge.from].layer + 1 {
-                    d.nodes[edge.to].layer = d.nodes[edge.from].layer + 1;
-                    changed = true;
-                }
+            let edge = &d.edges[e];
+            if is_directed(edge) && !edge.back_edge && edge.from != edge.to {
+                deg[edge.to] += 1;
             }
             e += 1;
         }
-        if !changed {
-            break;
+        let mut queue: Vec<usize> = Vec::new();
+        let mut qi = 0usize;
+        while qi < n {
+            if deg[qi] == 0 {
+                queue.push(qi);
+            }
+            qi += 1;
         }
-        iter += 1;
+        let mut head = 0usize;
+        let mut processed = 0usize;
+        while head < queue.len() {
+            let node = queue[head];
+            head += 1;
+            processed += 1;
+            for &eidx in out_edges[node].iter() {
+                if d.edges[eidx].back_edge {
+                    continue;
+                }
+                let to = d.edges[eidx].to;
+                if d.nodes[to].layer < d.nodes[node].layer + 1 {
+                    d.nodes[to].layer = d.nodes[node].layer + 1;
+                }
+                deg[to] -= 1;
+                if deg[to] == 0 {
+                    queue.push(to);
+                }
+            }
+        }
+        if processed < n {
+            // Defensive fallback (should not happen once back-edges
+            // are marked): relax until stable.
+            let mut iter = 0usize;
+            while iter < n {
+                let mut changed = false;
+                let mut e2 = 0usize;
+                while e2 < d.edges.len() {
+                    let (from, to, directed, back) = {
+                        let edge = &d.edges[e2];
+                        (edge.from, edge.to, is_directed(edge), edge.back_edge)
+                    };
+                    if directed && !back && from != to
+                        && d.nodes[to].layer < d.nodes[from].layer + 1
+                    {
+                        d.nodes[to].layer = d.nodes[from].layer + 1;
+                        changed = true;
+                    }
+                    e2 += 1;
+                }
+                if !changed {
+                    break;
+                }
+                iter += 1;
+            }
+        }
     }
     // Undirected neighbours of assigned nodes share their layer (adjacent
     // in cross order). Repeat for chains of undirected edges.
@@ -1652,15 +1947,18 @@ fn assign_layers(d: &mut Diagram) {
         changed = false;
         let mut e = 0usize;
         while e < d.edges.len() {
-            let edge = d.edges[e].clone();
-            if !is_directed(&edge) && edge.from != edge.to {
-                if assigned[edge.from] && !assigned[edge.to] {
-                    d.nodes[edge.to].layer = d.nodes[edge.from].layer;
-                    assigned[edge.to] = true;
+            let (from, to, directed) = {
+                let edge = &d.edges[e];
+                (edge.from, edge.to, is_directed(edge))
+            };
+            if !directed && from != to {
+                if assigned[from] && !assigned[to] {
+                    d.nodes[to].layer = d.nodes[from].layer;
+                    assigned[to] = true;
                     changed = true;
-                } else if assigned[edge.to] && !assigned[edge.from] {
-                    d.nodes[edge.from].layer = d.nodes[edge.to].layer;
-                    assigned[edge.from] = true;
+                } else if assigned[to] && !assigned[from] {
+                    d.nodes[from].layer = d.nodes[to].layer;
+                    assigned[from] = true;
                     changed = true;
                 }
             }
@@ -1668,6 +1966,18 @@ fn assign_layers(d: &mut Diagram) {
         }
     }
     // Remaining undirected-only components: BFS layers from first node.
+    let mut all_edges: Vec<Vec<usize>> = vec![Vec::new(); n];
+    {
+        let mut e = 0usize;
+        while e < d.edges.len() {
+            let (from, to) = (d.edges[e].from, d.edges[e].to);
+            all_edges[from].push(e);
+            if to != from {
+                all_edges[to].push(e);
+            }
+            e += 1;
+        }
+    }
     let mut i3 = 0usize;
     while i3 < n {
         if !assigned[i3] {
@@ -1678,47 +1988,62 @@ fn assign_layers(d: &mut Diagram) {
             while qi < queue.len() {
                 let node = queue[qi];
                 qi += 1;
-                for e in d.edges.iter() {
-                    let other = if e.from == node {
-                        Some(e.to)
-                    } else if e.to == node {
-                        Some(e.from)
-                    } else {
-                        None
-                    };
-                    if let Some(o) = other {
-                        if !assigned[o] {
-                            d.nodes[o].layer = d.nodes[node].layer + 1;
-                            assigned[o] = true;
-                            queue.push(o);
-                        }
+                for &eidx in all_edges[node].iter() {
+                    let edge = &d.edges[eidx];
+                    let other = if edge.from == node { edge.to } else { edge.from };
+                    if !assigned[other] {
+                        d.nodes[other].layer = d.nodes[node].layer + 1;
+                        assigned[other] = true;
+                        queue.push(other);
                     }
                 }
             }
         }
         i3 += 1;
     }
-    // Parallel/opposite edge groups (same unordered pair).
+    // Parallel/opposite edge groups (same unordered pair), grouped by
+    // sorting edge indices instead of the old O(m^2) pairwise scan.
     let m = d.edges.len();
+    let mut order: Vec<usize> = (0..m).collect();
+    order.sort_by(|&a, &b| {
+        let ka = (d.edges[a].from.min(d.edges[a].to), d.edges[a].from.max(d.edges[a].to), a);
+        let kb = (d.edges[b].from.min(d.edges[b].to), d.edges[b].from.max(d.edges[b].to), b);
+        ka.cmp(&kb)
+    });
     let mut a = 0usize;
     while a < m {
-        let mut count = 0usize;
-        let mut index = 0usize;
-        let mut b = 0usize;
+        let ea = order[a];
+        if d.edges[ea].from == d.edges[ea].to {
+            d.edges[ea].parallel_index = 0;
+            d.edges[ea].parallel_count = 1;
+            a += 1;
+            continue;
+        }
+        let key = (
+            d.edges[ea].from.min(d.edges[ea].to),
+            d.edges[ea].from.max(d.edges[ea].to),
+        );
+        let mut b = a;
         while b < m {
-            let same_pair = (d.edges[b].from == d.edges[a].from && d.edges[b].to == d.edges[a].to)
-                || (d.edges[b].from == d.edges[a].to && d.edges[b].to == d.edges[a].from);
-            if same_pair && d.edges[a].from != d.edges[a].to {
-                if b < a {
-                    index += 1;
-                }
-                count += 1;
+            let eb = order[b];
+            let kb = (
+                d.edges[eb].from.min(d.edges[eb].to),
+                d.edges[eb].from.max(d.edges[eb].to),
+            );
+            if kb != key || d.edges[eb].from == d.edges[eb].to {
+                break;
             }
             b += 1;
         }
-        d.edges[a].parallel_index = index;
-        d.edges[a].parallel_count = count.max(1);
-        a += 1;
+        let count = b - a;
+        let mut k = a;
+        while k < b {
+            let eidx = order[k];
+            d.edges[eidx].parallel_index = k - a;
+            d.edges[eidx].parallel_count = count.max(1);
+            k += 1;
+        }
+        a = b;
     }
 }
 
@@ -1841,7 +2166,20 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
             prev[l] = idx as i32;
         }
     }
-    // Median-alignment coordinate assignment.
+    // Median-alignment coordinate assignment. Neighbour lists and
+    // per-layer item lists are precomputed once (v0.6.0 perf: this
+    // used to rescan every edge per item and clone centres per layer;
+    // neighbours always sit in adjacent layers, so no snapshot of the
+    // current layer is needed while computing desired positions).
+    let mut neighbours: Vec<Vec<usize>> = vec![Vec::new(); m];
+    for &(x, y) in exp_edges.iter() {
+        neighbours[x].push(y);
+        neighbours[y].push(x);
+    }
+    let mut layer_items: Vec<Vec<usize>> = vec![Vec::new(); max_layer + 1];
+    for &idx in order.iter() {
+        layer_items[item_layer[idx]].push(idx);
+    }
     let mut pass = 0usize;
     while pass < 6 {
         let down = pass % 2 == 0;
@@ -1849,28 +2187,18 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
         while li <= max_layer {
             let l = if down { li } else { max_layer - li };
             li += 1;
-            let mut items: Vec<usize> = Vec::new();
-            for &idx in order.iter() {
-                if item_layer[idx] == l {
-                    items.push(idx);
-                }
-            }
+            let items = &layer_items[l];
             if items.is_empty() {
                 continue;
             }
-            let snapshot = centre.clone();
             let mut desired: Vec<f64> = Vec::new();
             for &idx in items.iter() {
                 let mut neigh: Vec<f64> = Vec::new();
-                for &(x, y) in exp_edges.iter() {
-                    if x == idx {
-                        neigh.push(snapshot[y]);
-                    } else if y == idx {
-                        neigh.push(snapshot[x]);
-                    }
+                for &nb in neighbours[idx].iter() {
+                    neigh.push(centre[nb]);
                 }
                 if neigh.is_empty() {
-                    desired.push(snapshot[idx]);
+                    desired.push(centre[idx]);
                 } else {
                     let mut x2 = 1usize;
                     while x2 < neigh.len() {
@@ -2033,7 +2361,7 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
                 let (box_t, box_b) = (min_y - pad - 20.0, max_y + pad);
                 let mut j3 = 0usize;
                 while j3 < n {
-                    let node = d.nodes[j3].clone();
+                    let node = &d.nodes[j3];
                     if node.group_anchor < 0
                         && !group_is_ancestor(&d.groups, g as i32, node.group)
                     {
@@ -2208,6 +2536,9 @@ fn layout(d: &mut Diagram) -> (f64, f64) {
 // ---------- SVG rendering ----------
 
 fn esc(s: &str) -> String {
+    if !s.contains(['&', '<', '>', '"']) {
+        return s.to_string();
+    }
     let mut out = String::new();
     for c in s.chars() {
         match c {
@@ -2462,6 +2793,7 @@ fn render(d: &Diagram, curve: &str, theme: &str) -> String {
         groups: d.groups.clone(),
         classes: d.classes.clone(),
         link_styles: d.link_styles.clone(),
+        node_table: d.node_table.clone(),
     };
     let (width, height) = layout(&mut d);
     // Dark themes adapt explicit classDef/style colours for contrast.
@@ -2581,8 +2913,30 @@ fn render(d: &Diagram, curve: &str, theme: &str) -> String {
     let mut back_lane = 0usize;
     let mut edge_labels: Vec<(String, f64, f64, String)> = Vec::new();
     for edge in d.edges.iter() {
-        let mut a = d.nodes[edge.from].clone();
-        let mut b = d.nodes[edge.to].clone();
+        // Geometry-only copies: cloning whole nodes (ten Strings each)
+        // per edge was a measurable cost on large diagrams.
+        let cheap = |n: &Node| Node {
+            id: String::new(),
+            label: String::new(),
+            shape: n.shape.clone(),
+            group: n.group,
+            fill: String::new(),
+            stroke: String::new(),
+            color: String::new(),
+            stroke_width: String::new(),
+            dash: String::new(),
+            link: String::new(),
+            tooltip: String::new(),
+            group_anchor: n.group_anchor,
+            class_name: String::new(),
+            layer: n.layer,
+            x: n.x,
+            y: n.y,
+            w: n.w,
+            h: n.h,
+        };
+        let mut a = cheap(&d.nodes[edge.from]);
+        let mut b = cheap(&d.nodes[edge.to]);
         // Subgraph anchors pin to their exact group box (incl. header).
         for end in [&mut a, &mut b] {
             if end.group_anchor >= 0 {
@@ -18825,6 +19179,28 @@ fn sg_pair_crosses(
             || (pos[u1] > pos[u2] && pos[l1] < pos[l2]))
 }
 
+fn sg_edge_buckets(layer: &Vec<usize>, edges: &Vec<(usize, usize)>) -> Vec<Vec<usize>> {
+    // Edge indices grouped by the layer of their upper endpoint:
+    // only edges in the same bucket can cross.
+    let mut max_layer = 0usize;
+    for &l in layer.iter() {
+        if l > max_layer {
+            max_layer = l;
+        }
+    }
+    let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); max_layer + 1];
+    let mut i = 0usize;
+    while i < edges.len() {
+        let (a, b) = edges[i];
+        let upper = layer[a].min(layer[b]);
+        if upper <= max_layer {
+            buckets[upper].push(i);
+        }
+        i += 1;
+    }
+    buckets
+}
+
 fn sg_crossings(order: &Vec<usize>, layer: &Vec<usize>, edges: &Vec<(usize, usize)>) -> usize {
     let mut max_layer = 0usize;
     for &l in layer.iter() {
@@ -18833,17 +19209,20 @@ fn sg_crossings(order: &Vec<usize>, layer: &Vec<usize>, edges: &Vec<(usize, usiz
         }
     }
     let pos = sg_positions(order, layer, max_layer);
+    let buckets = sg_edge_buckets(layer, edges);
     let mut count = 0usize;
-    let mut i = 0usize;
-    while i < edges.len() {
-        let mut j = i + 1;
-        while j < edges.len() {
-            if sg_pair_crosses(edges[i], edges[j], &pos, layer) {
-                count += 1;
+    for bucket in buckets.iter() {
+        let mut i = 0usize;
+        while i < bucket.len() {
+            let mut j = i + 1;
+            while j < bucket.len() {
+                if sg_pair_crosses(edges[bucket[i]], edges[bucket[j]], &pos, layer) {
+                    count += 1;
+                }
+                j += 1;
             }
-            j += 1;
+            i += 1;
         }
-        i += 1;
     }
     count
 }
@@ -18854,21 +19233,33 @@ fn sg_local_crossings(
     pos: &Vec<usize>,
     layer: &Vec<usize>,
     edges: &Vec<(usize, usize)>,
+    buckets: &Vec<Vec<usize>>,
+    incident: &Vec<Vec<usize>>,
 ) -> usize {
+    // Same count as the original all-pairs version (ordered incident
+    // pairs, halved), but the inner scan only visits edges that share
+    // a layer-pair bucket with the incident edge.
     let mut count = 0usize;
-    let mut i = 0usize;
-    while i < edges.len() {
-        let (a1, b1) = edges[i];
-        if a1 == a || b1 == a || a1 == b || b1 == b {
-            let mut j = 0usize;
-            while j < edges.len() {
+    for &who in [a, b].iter() {
+        for &i in incident[who].iter() {
+            // An a-b edge is incident to both; count it once, as the
+            // original single scan over edges did.
+            if who == b
+                && ((edges[i].0 == a && edges[i].1 == b)
+                    || (edges[i].0 == b && edges[i].1 == a))
+            {
+                continue;
+            }
+            let upper = layer[edges[i].0].min(layer[edges[i].1]);
+            if upper >= buckets.len() {
+                continue;
+            }
+            for &j in buckets[upper].iter() {
                 if j != i && sg_pair_crosses(edges[i], edges[j], pos, layer) {
                     count += 1;
                 }
-                j += 1;
             }
         }
-        i += 1;
     }
     count / 2
 }
@@ -18888,6 +19279,40 @@ fn sg_minimize(
             max_layer = l;
         }
     }
+    // v0.6.0 perf: adjacency, per-layer slots, edge buckets and
+    // incident lists are built once. Expanded edges always run from
+    // layer k to k+1, so predecessors/successors are exactly the
+    // neighbours the barycenter/median key used to rescan for.
+    // `pos` is maintained incrementally instead of recomputed per
+    // layer and per swap candidate. Ordering decisions (keys, tie
+    // handling, crossing counts) are unchanged.
+    let mut preds: Vec<Vec<usize>> = vec![Vec::new(); m];
+    let mut succs: Vec<Vec<usize>> = vec![Vec::new(); m];
+    let mut incident: Vec<Vec<usize>> = vec![Vec::new(); m];
+    let mut ei = 0usize;
+    while ei < edges.len() {
+        let (a, b) = edges[ei];
+        if layer[a] < layer[b] {
+            succs[a].push(b);
+            preds[b].push(a);
+        } else if layer[b] < layer[a] {
+            succs[b].push(a);
+            preds[a].push(b);
+        }
+        incident[a].push(ei);
+        if b != a {
+            incident[b].push(ei);
+        }
+        ei += 1;
+    }
+    let buckets = sg_edge_buckets(layer, edges);
+    let mut slots: Vec<Vec<usize>> = vec![Vec::new(); max_layer + 1];
+    let mut si = 0usize;
+    while si < order.len() {
+        slots[layer[order[si]]].push(si);
+        si += 1;
+    }
+    let mut pos = sg_positions(&order, layer, max_layer);
     let mut best = order.clone();
     let mut best_c = sg_crossings(&order, layer, edges);
     let mut sweep = 0usize;
@@ -18901,69 +19326,58 @@ fn sg_minimize(
             if (down && l == 0) || (!down && l == max_layer) {
                 continue;
             }
-            let pos = sg_positions(&order, layer, max_layer);
-            let mut key: Vec<f64> = vec![0.0; m];
-            let mut idx = 0usize;
-            while idx < m {
-                if layer[idx] == l {
-                    let mut neigh: Vec<f64> = Vec::new();
-                    for &(a, b) in edges.iter() {
-                        if down && b == idx && layer[a] + 1 == l {
-                            neigh.push(pos[a] as f64);
-                        } else if !down && a == idx && layer[b] == l + 1 {
-                            neigh.push(pos[b] as f64);
+            let layer_slots = &slots[l];
+            let mut items: Vec<usize> = layer_slots.iter().map(|&s| order[s]).collect();
+            let mut key: Vec<f64> = vec![0.0; items.len()];
+            let mut ii = 0usize;
+            while ii < items.len() {
+                let idx = items[ii];
+                let neigh_src = if down { &preds[idx] } else { &succs[idx] };
+                if neigh_src.is_empty() {
+                    key[ii] = pos[idx] as f64;
+                } else if median {
+                    let mut neigh: Vec<f64> =
+                        neigh_src.iter().map(|&nb| pos[nb] as f64).collect();
+                    let mut x = 1usize;
+                    while x < neigh.len() {
+                        let mut y = x;
+                        while y > 0 && neigh[y - 1] > neigh[y] {
+                            neigh.swap(y - 1, y);
+                            y -= 1;
                         }
+                        x += 1;
                     }
-                    if neigh.is_empty() {
-                        key[idx] = pos[idx] as f64;
-                    } else if median {
-                        let mut x = 1usize;
-                        while x < neigh.len() {
-                            let mut y = x;
-                            while y > 0 && neigh[y - 1] > neigh[y] {
-                                neigh.swap(y - 1, y);
-                                y -= 1;
-                            }
-                            x += 1;
-                        }
-                        let mid = neigh.len() / 2;
-                        key[idx] = if neigh.len() % 2 == 1 {
-                            neigh[mid]
-                        } else {
-                            (neigh[mid - 1] + neigh[mid]) / 2.0
-                        };
+                    let mid = neigh.len() / 2;
+                    key[ii] = if neigh.len() % 2 == 1 {
+                        neigh[mid]
                     } else {
-                        let mut sum = 0.0;
-                        for &v in neigh.iter() {
-                            sum += v;
-                        }
-                        key[idx] = sum / neigh.len() as f64;
+                        (neigh[mid - 1] + neigh[mid]) / 2.0
+                    };
+                } else {
+                    let mut sum = 0.0;
+                    for &nb in neigh_src.iter() {
+                        sum += pos[nb] as f64;
                     }
+                    key[ii] = sum / neigh_src.len() as f64;
                 }
-                idx += 1;
+                ii += 1;
             }
-            let mut slots: Vec<usize> = Vec::new();
-            let mut items: Vec<usize> = Vec::new();
-            let mut s = 0usize;
-            while s < order.len() {
-                if layer[order[s]] == l {
-                    slots.push(s);
-                    items.push(order[s]);
-                }
-                s += 1;
-            }
+            // Stable insertion sort of items by key (same comparison
+            // and epsilon as before; keys travel with their items).
             let mut x = 1usize;
             while x < items.len() {
                 let mut y = x;
-                while y > 0 && key[items[y - 1]] > key[items[y]] + 0.001 {
+                while y > 0 && key[y - 1] > key[y] + 0.001 {
                     items.swap(y - 1, y);
+                    key.swap(y - 1, y);
                     y -= 1;
                 }
                 x += 1;
             }
             let mut s2 = 0usize;
-            while s2 < slots.len() {
-                order[slots[s2]] = items[s2];
+            while s2 < layer_slots.len() {
+                order[layer_slots[s2]] = items[s2];
+                pos[items[s2]] = s2;
                 s2 += 1;
             }
         }
@@ -18977,15 +19391,17 @@ fn sg_minimize(
             while s + 1 < order.len() {
                 let (a, b) = (order[s], order[s + 1]);
                 if layer[a] == layer[b] {
-                    let pos = sg_positions(&order, layer, max_layer);
-                    let before = sg_local_crossings(a, b, &pos, layer, edges);
+                    let before =
+                        sg_local_crossings(a, b, &pos, layer, edges, &buckets, &incident);
                     order.swap(s, s + 1);
-                    let pos2 = sg_positions(&order, layer, max_layer);
-                    let after = sg_local_crossings(a, b, &pos2, layer, edges);
+                    pos.swap(a, b);
+                    let after =
+                        sg_local_crossings(a, b, &pos, layer, edges, &buckets, &incident);
                     if after < before {
                         improved = true;
                     } else {
                         order.swap(s, s + 1);
+                        pos.swap(a, b);
                     }
                 }
                 s += 1;
@@ -20174,3 +20590,2509 @@ pub fn render_treemap(source: &str) -> Result<String, String> {
     svg.push_str("</svg>\n");
     Ok(svg)
 }
+
+// ---------- native PNG export (v0.6.0) ----------
+// Pure-Rattle software rasterizer for the SVG this program emits
+// (rect/circle/ellipse/line/polyline/polygon/path/text, CSS classes
+// from the embedded <style>, markers, dash patterns, opacity,
+// rotate/translate/scale transforms) plus a PNG encoder (filter
+// choice + fixed-Huffman DEFLATE with LZ77, stored-block fallback).
+// Text uses embedded glyph outlines (see PNG_FONT below): Latin,
+// Latin-1, common symbols/arrows and the Bengali block. Bengali gets
+// basic pre-base matra reordering (i/e/ai signs move before their
+// consonant cluster; o/au split around it) but no conjunct ligature
+// shaping: virama clusters draw with an explicit halant and there is
+// no reph form. Codepoints outside the embedded set (e.g. emoji)
+// draw as a hollow .notdef box. The handDrawn look's turbulence
+// displacement filter is not applied in PNG output.
+
+#[derive(Clone)]
+struct PngPaint {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: f64, // 0..1
+    present: bool,
+}
+
+#[derive(Clone)]
+struct PngStyle {
+    fill: PngPaint,
+    stroke: PngPaint,
+    stroke_width: f64,
+    opacity: f64,
+    fill_opacity: f64,
+    stroke_opacity: f64,
+    dash: Vec<f64>,
+    font_size: f64,
+    bold: bool,
+    italic: bool,
+    anchor: String, // start | middle | end
+    baseline_central: bool,
+    linecap_round: bool,
+}
+
+fn png_no_paint() -> PngPaint {
+    PngPaint { r: 0, g: 0, b: 0, a: 0.0, present: false }
+}
+
+fn png_default_style() -> PngStyle {
+    PngStyle {
+        fill: PngPaint { r: 0, g: 0, b: 0, a: 1.0, present: true },
+        stroke: png_no_paint(),
+        stroke_width: 1.0,
+        opacity: 1.0,
+        fill_opacity: 1.0,
+        stroke_opacity: 1.0,
+        dash: Vec::new(),
+        font_size: 16.0,
+        bold: false,
+        italic: false,
+        anchor: "start".to_string(),
+        baseline_central: false,
+        linecap_round: false,
+    }
+}
+
+fn png_hex_val(s: &str) -> i64 {
+    i64::from_str_radix(s, 16).unwrap_or(0)
+}
+
+/// Parse a CSS colour: #rgb/#rgba/#rrggbb/#rrggbbaa, rgb()/rgba(),
+/// a small named set, none/transparent. None = no paint.
+fn png_parse_color(raw: &str) -> Option<PngPaint> {
+    let s = raw.trim().to_lowercase();
+    if s.is_empty() || s == "none" {
+        return None;
+    }
+    if s == "transparent" {
+        return Some(PngPaint { r: 0, g: 0, b: 0, a: 0.0, present: true });
+    }
+    if let Some(hex) = s.strip_prefix('#') {
+        let h = hex.trim();
+        let pair = |t: &str| -> u8 { png_hex_val(t).clamp(0, 255) as u8 };
+        let single = |t: &str| -> u8 { (png_hex_val(t) * 17).clamp(0, 255) as u8 };
+        if h.len() == 3 {
+            return Some(PngPaint { r: single(&h[0..1]), g: single(&h[1..2]), b: single(&h[2..3]), a: 1.0, present: true });
+        }
+        if h.len() == 4 {
+            return Some(PngPaint { r: single(&h[0..1]), g: single(&h[1..2]), b: single(&h[2..3]), a: single(&h[3..4]) as f64 / 255.0, present: true });
+        }
+        if h.len() == 6 {
+            return Some(PngPaint { r: pair(&h[0..2]), g: pair(&h[2..4]), b: pair(&h[4..6]), a: 1.0, present: true });
+        }
+        if h.len() == 8 {
+            return Some(PngPaint { r: pair(&h[0..2]), g: pair(&h[2..4]), b: pair(&h[4..6]), a: pair(&h[6..8]) as f64 / 255.0, present: true });
+        }
+        return None;
+    }
+    if s.starts_with("rgb") {
+        if let Some(open) = s.find('(') {
+            if let Some(close) = s.rfind(')') {
+                let parts: Vec<&str> = s[open + 1..close].split(',').collect();
+                if parts.len() >= 3 {
+                    let ch = |t: &str| -> u8 {
+                        let t = t.trim().trim_end_matches('%');
+                        let v: f64 = t.parse().unwrap_or(0.0);
+                        let v = if t.len() < parts[0].trim().len() && parts[0].contains('%') { v * 2.55 } else { v };
+                        v.round().clamp(0.0, 255.0) as u8
+                    };
+                    let a = if parts.len() >= 4 {
+                        parts[3].trim().trim_end_matches('%').parse::<f64>().unwrap_or(1.0)
+                    } else {
+                        1.0
+                    };
+                    return Some(PngPaint { r: ch(parts[0]), g: ch(parts[1]), b: ch(parts[2]), a: a.clamp(0.0, 1.0), present: true });
+                }
+            }
+        }
+        return None;
+    }
+    let named: Option<(u8, u8, u8)> = match s.as_str() {
+        "black" => Some((0, 0, 0)),
+        "white" => Some((255, 255, 255)),
+        "red" => Some((255, 0, 0)),
+        "green" => Some((0, 128, 0)),
+        "lime" => Some((0, 255, 0)),
+        "blue" => Some((0, 0, 255)),
+        "navy" => Some((0, 0, 128)),
+        "teal" => Some((0, 128, 128)),
+        "aqua" | "cyan" => Some((0, 255, 255)),
+        "magenta" | "fuchsia" => Some((255, 0, 255)),
+        "yellow" => Some((255, 255, 0)),
+        "orange" => Some((255, 165, 0)),
+        "purple" => Some((128, 0, 128)),
+        "pink" => Some((255, 192, 203)),
+        "brown" => Some((165, 42, 42)),
+        "gray" | "grey" => Some((128, 128, 128)),
+        "silver" => Some((192, 192, 192)),
+        "maroon" => Some((128, 0, 0)),
+        "olive" => Some((128, 128, 0)),
+        "gold" => Some((255, 215, 0)),
+        "coral" => Some((255, 127, 80)),
+        "salmon" => Some((250, 128, 114)),
+        "khaki" => Some((240, 230, 140)),
+        "beige" => Some((245, 245, 220)),
+        "ivory" => Some((255, 255, 240)),
+        "lavender" => Some((230, 230, 250)),
+        "violet" => Some((238, 130, 238)),
+        "indigo" => Some((75, 0, 130)),
+        "crimson" => Some((220, 20, 60)),
+        "darkblue" => Some((0, 0, 139)),
+        "darkgreen" => Some((0, 100, 0)),
+        "darkred" => Some((139, 0, 0)),
+        "lightblue" => Some((173, 216, 230)),
+        "lightgreen" => Some((144, 238, 144)),
+        "lightgray" | "lightgrey" => Some((211, 211, 211)),
+        "darkgray" | "darkgrey" => Some((169, 169, 169)),
+        "skyblue" => Some((135, 206, 235)),
+        "steelblue" => Some((70, 130, 180)),
+        "seagreen" => Some((46, 139, 87)),
+        "forestgreen" => Some((34, 139, 34)),
+        "royalblue" => Some((65, 105, 225)),
+        "slateblue" => Some((106, 90, 205)),
+        "tomato" => Some((255, 99, 71)),
+        "turquoise" => Some((64, 224, 208)),
+        "plum" => Some((221, 160, 221)),
+        "orchid" => Some((218, 112, 214)),
+        "tan" => Some((210, 180, 140)),
+        "wheat" => Some((245, 222, 179)),
+        "snow" => Some((255, 250, 250)),
+        "azure" => Some((240, 255, 255)),
+        "mintcream" => Some((245, 255, 250)),
+        "honeydew" => Some((240, 255, 240)),
+        "aliceblue" => Some((240, 248, 255)),
+        "ghostwhite" => Some((248, 248, 255)),
+        "whitesmoke" => Some((245, 245, 245)),
+        "dimgray" | "dimgrey" => Some((105, 105, 105)),
+        "slategray" | "slategrey" => Some((112, 128, 144)),
+        "midnightblue" => Some((25, 25, 112)),
+        "rebeccapurple" => Some((102, 51, 153)),
+        _ => None,
+    };
+    match named {
+        Some((r, g, b)) => Some(PngPaint { r, g, b, a: 1.0, present: true }),
+        None => None,
+    }
+}
+
+fn png_num(raw: &str, default: f64) -> f64 {
+    let t = raw.trim().trim_end_matches("px").trim_end_matches('%');
+    t.parse::<f64>().unwrap_or(default)
+}
+
+fn png_apply_prop(st: &mut PngStyle, key: &str, value: &str) {
+    let v = value.trim();
+    match key.trim() {
+        "fill" => {
+            st.fill = match png_parse_color(v) {
+                Some(p) => p,
+                None => png_no_paint(),
+            };
+        }
+        "stroke" => {
+            st.stroke = match png_parse_color(v) {
+                Some(p) => p,
+                None => png_no_paint(),
+            };
+        }
+        "stroke-width" => st.stroke_width = png_num(v, 1.0).max(0.0),
+        "opacity" => st.opacity = png_num(v, 1.0).clamp(0.0, 1.0),
+        "fill-opacity" => st.fill_opacity = png_num(v, 1.0).clamp(0.0, 1.0),
+        "stroke-opacity" => st.stroke_opacity = png_num(v, 1.0).clamp(0.0, 1.0),
+        "stroke-dasharray" => {
+            if v == "none" {
+                st.dash = Vec::new();
+            } else {
+                st.dash = v
+                    .split(|c: char| c == ',' || c.is_whitespace())
+                    .filter(|t| !t.is_empty())
+                    .map(|t| png_num(t, 0.0).max(0.0))
+                    .collect();
+            }
+        }
+        "font-size" => st.font_size = png_num(v, 16.0).max(1.0),
+        "font-weight" => {
+            st.bold = v == "bold" || v == "bolder" || png_num(v, 400.0) >= 600.0;
+        }
+        "font-style" => st.italic = v == "italic" || v == "oblique",
+        "text-anchor" => st.anchor = v.to_string(),
+        "dominant-baseline" => {
+            st.baseline_central = v == "central" || v == "middle";
+        }
+        "stroke-linecap" => st.linecap_round = v == "round",
+        _ => {}
+    }
+}
+
+fn png_apply_props(st: &mut PngStyle, props: &str) {
+    for part in props.split(';') {
+        if let Some(c) = part.find(':') {
+            png_apply_prop(st, &part[..c], &part[c + 1..]);
+        }
+    }
+}
+
+/// Classes from the embedded <style>: ".name{props}" rules.
+fn png_parse_classes(svg: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut rest = svg;
+    while let Some(start) = rest.find("<style>") {
+        let after = &rest[start + 7..];
+        let end = after.find("</style>").unwrap_or(after.len());
+        let block = &after[..end];
+        for rule in block.split('}') {
+            if let Some(open) = rule.find('{') {
+                let sel = rule[..open].trim();
+                if let Some(name) = sel.strip_prefix('.') {
+                    let name = name.trim();
+                    if !name.is_empty() && !name.contains(char::is_whitespace) {
+                        out.push((name.to_string(), rule[open + 1..].to_string()));
+                    }
+                }
+            }
+        }
+        rest = &after[end..];
+    }
+    out
+}
+
+fn png_parse_attrs(tag: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let b: Vec<char> = tag.chars().collect();
+    let mut i = 0usize;
+    // skip element name
+    while i < b.len() && !b[i].is_whitespace() && b[i] != '/' {
+        i += 1;
+    }
+    while i < b.len() {
+        while i < b.len() && (b[i].is_whitespace() || b[i] == '/') {
+            i += 1;
+        }
+        if i >= b.len() {
+            break;
+        }
+        let start = i;
+        while i < b.len() && b[i] != '=' && !b[i].is_whitespace() {
+            i += 1;
+        }
+        let name: String = b[start..i].iter().collect();
+        while i < b.len() && b[i].is_whitespace() {
+            i += 1;
+        }
+        let mut value = String::new();
+        if i < b.len() && b[i] == '=' {
+            i += 1;
+            while i < b.len() && b[i].is_whitespace() {
+                i += 1;
+            }
+            if i < b.len() && (b[i] == '"' || b[i] == '\'') {
+                let q = b[i];
+                i += 1;
+                let vs = i;
+                while i < b.len() && b[i] != q {
+                    i += 1;
+                }
+                value = b[vs..i].iter().collect();
+                if i < b.len() {
+                    i += 1;
+                }
+            } else {
+                let vs = i;
+                while i < b.len() && !b[i].is_whitespace() && b[i] != '/' {
+                    i += 1;
+                }
+                value = b[vs..i].iter().collect();
+            }
+        }
+        if !name.is_empty() {
+            out.push((name, value));
+        }
+    }
+    out
+}
+
+fn png_attr(attrs: &Vec<(String, String)>, name: &str) -> String {
+    for (k, v) in attrs.iter() {
+        if k == name {
+            return v.clone();
+        }
+    }
+    String::new()
+}
+
+/// Element style: presentation attrs (lowest), then class rules,
+/// then the style attribute (highest), per CSS cascade.
+fn png_element_style(attrs: &Vec<(String, String)>, classes: &Vec<(String, String)>) -> PngStyle {
+    let mut st = png_default_style();
+    for (k, v) in attrs.iter() {
+        match k.as_str() {
+            "fill" | "stroke" | "stroke-width" | "opacity" | "fill-opacity"
+            | "stroke-opacity" | "stroke-dasharray" | "font-size" | "font-weight"
+            | "font-style" | "text-anchor" | "dominant-baseline" | "stroke-linecap" => {
+                png_apply_prop(&mut st, k, v);
+            }
+            _ => {}
+        }
+    }
+    let class_attr = png_attr(attrs, "class");
+    for cls in class_attr.split_whitespace() {
+        for (name, props) in classes.iter() {
+            if name == cls {
+                png_apply_props(&mut st, props);
+            }
+        }
+    }
+    let style_attr = png_attr(attrs, "style");
+    if !style_attr.is_empty() {
+        png_apply_props(&mut st, &style_attr);
+    }
+    st
+}
+
+// Affine transform (a, b, c, d, e, f): x' = a*x + c*y + e,
+// y' = b*x + d*y + f.
+fn png_affine_identity() -> (f64, f64, f64, f64, f64, f64) {
+    (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+}
+
+fn png_affine_mul(
+    m: (f64, f64, f64, f64, f64, f64),
+    n: (f64, f64, f64, f64, f64, f64),
+) -> (f64, f64, f64, f64, f64, f64) {
+    // m after n: apply n first, then m.
+    (
+        m.0 * n.0 + m.2 * n.1,
+        m.1 * n.0 + m.3 * n.1,
+        m.0 * n.2 + m.2 * n.3,
+        m.1 * n.2 + m.3 * n.3,
+        m.0 * n.4 + m.2 * n.5 + m.4,
+        m.1 * n.4 + m.3 * n.5 + m.5,
+    )
+}
+
+fn png_affine_apply(m: (f64, f64, f64, f64, f64, f64), x: f64, y: f64) -> (f64, f64) {
+    (m.0 * x + m.2 * y + m.4, m.1 * x + m.3 * y + m.5)
+}
+
+fn png_affine_scale(m: (f64, f64, f64, f64, f64, f64)) -> f64 {
+    let sx = (m.0 * m.0 + m.1 * m.1).sqrt();
+    let sy = (m.2 * m.2 + m.3 * m.3).sqrt();
+    (sx + sy) / 2.0
+}
+
+fn png_parse_transform(raw: &str) -> (f64, f64, f64, f64, f64, f64) {
+    let mut result = png_affine_identity();
+    let mut rest = raw.trim();
+    while !rest.is_empty() {
+        let open = match rest.find('(') {
+            Some(o) => o,
+            None => break,
+        };
+        let name = rest[..open].trim().to_lowercase();
+        let close = match rest[open..].find(')') {
+            Some(c) => open + c,
+            None => break,
+        };
+        let args: Vec<f64> = rest[open + 1..close]
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|t| !t.is_empty())
+            .map(|t| png_num(t, 0.0))
+            .collect();
+        let arg = |i: usize, d: f64| -> f64 {
+            if i < args.len() { args[i] } else { d }
+        };
+        let m = match name.as_str() {
+            "translate" => (1.0, 0.0, 0.0, 1.0, arg(0, 0.0), arg(1, 0.0)),
+            "scale" => (arg(0, 1.0), 0.0, 0.0, arg(1, arg(0, 1.0)), 0.0, 0.0),
+            "rotate" => {
+                let rad = arg(0, 0.0) * std::f64::consts::PI / 180.0;
+                let (s, c) = (rad.sin(), rad.cos());
+                let rot = (c, s, -s, c, 0.0, 0.0);
+                if args.len() >= 3 {
+                    let (cx, cy) = (args[1], args[2]);
+                    png_affine_mul(
+                        (1.0, 0.0, 0.0, 1.0, cx, cy),
+                        png_affine_mul(rot, (1.0, 0.0, 0.0, 1.0, -cx, -cy)),
+                    )
+                } else {
+                    rot
+                }
+            }
+            "matrix" => (arg(0, 1.0), arg(1, 0.0), arg(2, 0.0), arg(3, 1.0), arg(4, 0.0), arg(5, 0.0)),
+            _ => png_affine_identity(),
+        };
+        result = png_affine_mul(result, m);
+        rest = rest[close + 1..].trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+    }
+    result
+}
+
+struct PngCanvas {
+    w: usize,
+    h: usize,
+    px: Vec<u8>, // premultiplied RGBA, supersampled resolution
+}
+
+fn png_blend_px(cv: &mut PngCanvas, x: i64, y: i64, paint: &PngPaint, alpha_mul: f64) {
+    if x < 0 || y < 0 || x as usize >= cv.w || y as usize >= cv.h {
+        return;
+    }
+    let a = (paint.a * alpha_mul).clamp(0.0, 1.0);
+    if a <= 0.0 {
+        return;
+    }
+    let idx = (y as usize * cv.w + x as usize) * 4;
+    if a >= 0.999 {
+        cv.px[idx] = paint.r;
+        cv.px[idx + 1] = paint.g;
+        cv.px[idx + 2] = paint.b;
+        cv.px[idx + 3] = 255;
+        return;
+    }
+    let inv = 1.0 - a;
+    let blend = |src: u8, dst: u8| -> u8 {
+        (src as f64 * a + dst as f64 * inv).round().clamp(0.0, 255.0) as u8
+    };
+    cv.px[idx] = blend(paint.r, cv.px[idx]);
+    cv.px[idx + 1] = blend(paint.g, cv.px[idx + 1]);
+    cv.px[idx + 2] = blend(paint.b, cv.px[idx + 2]);
+    cv.px[idx + 3] = (255.0 * a + cv.px[idx + 3] as f64 * inv).round().clamp(0.0, 255.0) as u8;
+}
+
+/// Scanline fill of polygons (device pixels), nonzero winding rule.
+fn png_fill_polys(cv: &mut PngCanvas, polys: &Vec<Vec<(f64, f64)>>, paint: &PngPaint, alpha_mul: f64) {
+    if !paint.present || paint.a * alpha_mul <= 0.0 {
+        return;
+    }
+    let mut min_y = f64::MAX;
+    let mut max_y = f64::MIN;
+    for poly in polys.iter() {
+        for &(_, y) in poly.iter() {
+            if y < min_y { min_y = y; }
+            if y > max_y { max_y = y; }
+        }
+    }
+    if min_y == f64::MAX {
+        return;
+    }
+    let y0 = (min_y.floor() as i64).max(0);
+    let y1 = (max_y.ceil() as i64).min(cv.h as i64 - 1);
+    let mut y = y0;
+    while y <= y1 {
+        let yc = y as f64 + 0.5;
+        let mut crossings: Vec<(f64, i32)> = Vec::new();
+        for poly in polys.iter() {
+            let n = poly.len();
+            if n < 2 {
+                continue;
+            }
+            let mut i = 0usize;
+            while i < n {
+                let (x1, yy1) = poly[i];
+                let (x2, yy2) = poly[(i + 1) % n];
+                if (yy1 <= yc && yy2 > yc) || (yy2 <= yc && yy1 > yc) {
+                    let t = (yc - yy1) / (yy2 - yy1);
+                    let dir = if yy2 > yy1 { 1 } else { -1 };
+                    crossings.push((x1 + t * (x2 - x1), dir));
+                }
+                i += 1;
+            }
+        }
+        // insertion sort by x (crossing counts are small)
+        let mut i = 1usize;
+        while i < crossings.len() {
+            let mut j = i;
+            while j > 0 && crossings[j - 1].0 > crossings[j].0 {
+                crossings.swap(j - 1, j);
+                j -= 1;
+            }
+            i += 1;
+        }
+        let mut winding = 0i32;
+        let mut k = 0usize;
+        while k + 1 < crossings.len() {
+            winding += crossings[k].1;
+            if winding != 0 {
+                let xs = (crossings[k].0 - 0.5).ceil() as i64;
+                let xe = (crossings[k + 1].0 - 0.5).ceil() as i64 - 1;
+                let x_start = xs.max(0);
+                let x_end = xe.min(cv.w as i64 - 1);
+                if paint.a * alpha_mul >= 0.999 {
+                    // Opaque span fast path (backgrounds, node fills).
+                    let mut idx = (y as usize * cv.w + x_start as usize) * 4;
+                    let mut x = x_start;
+                    while x <= x_end {
+                        cv.px[idx] = paint.r;
+                        cv.px[idx + 1] = paint.g;
+                        cv.px[idx + 2] = paint.b;
+                        cv.px[idx + 3] = 255;
+                        idx += 4;
+                        x += 1;
+                    }
+                } else {
+                    let mut x = x_start;
+                    while x <= x_end {
+                        png_blend_px(cv, x, y, paint, alpha_mul);
+                        x += 1;
+                    }
+                }
+            }
+            k += 1;
+        }
+        y += 1;
+    }
+}
+
+fn png_disc(cv: &mut PngCanvas, cx: f64, cy: f64, r: f64, paint: &PngPaint, alpha_mul: f64) {
+    if r <= 0.0 {
+        return;
+    }
+    let segs = if r < 3.0 { 10 } else if r < 10.0 { 16 } else { 28 };
+    let mut poly: Vec<(f64, f64)> = Vec::new();
+    let mut i = 0usize;
+    while i < segs {
+        let t = i as f64 / segs as f64 * 2.0 * std::f64::consts::PI;
+        poly.push((cx + r * t.cos(), cy + r * t.sin()));
+        i += 1;
+    }
+    png_fill_polys(cv, &vec![poly], paint, alpha_mul);
+}
+
+/// Stroke one polyline (device pixels). Dash pattern already scaled
+/// to device units; empty = solid.
+fn png_stroke_polyline(
+    cv: &mut PngCanvas,
+    pts: &Vec<(f64, f64)>,
+    width: f64,
+    dash: &Vec<f64>,
+    closed: bool,
+    round_cap: bool,
+    paint: &PngPaint,
+    alpha_mul: f64,
+) {
+    if !paint.present || width <= 0.0 || pts.is_empty() {
+        return;
+    }
+    // Split into dash-on runs.
+    let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut pattern: Vec<f64> = dash.clone();
+    if pattern.len() % 2 == 1 {
+        let copy = pattern.clone();
+        for v in copy {
+            pattern.push(v);
+        }
+    }
+    let has_dash = !pattern.is_empty() && pattern.iter().any(|&v| v > 0.0);
+    let mut segments: Vec<((f64, f64), (f64, f64))> = Vec::new();
+    let mut i = 0usize;
+    while i + 1 < pts.len() {
+        segments.push((pts[i], pts[i + 1]));
+        i += 1;
+    }
+    if closed && pts.len() > 2 {
+        segments.push((pts[pts.len() - 1], pts[0]));
+    }
+    if !has_dash {
+        let mut run: Vec<(f64, f64)> = pts.clone();
+        if closed && pts.len() > 2 {
+            run.push(pts[0]);
+        }
+        runs.push(run);
+    } else {
+        let mut pat_i = 0usize;
+        let mut pat_left = pattern[0];
+        let mut on = true;
+        let mut current: Vec<(f64, f64)> = Vec::new();
+        for &((x1, y1), (x2, y2)) in segments.iter() {
+            let dx = x2 - x1;
+            let dy = y2 - y1;
+            let len = (dx * dx + dy * dy).sqrt();
+            if len < 0.0001 {
+                continue;
+            }
+            let mut done = 0.0;
+            while done < len {
+                let step = pat_left.min(len - done);
+                let t0 = done / len;
+                let t1 = (done + step) / len;
+                if on {
+                    if current.is_empty() {
+                        current.push((x1 + dx * t0, y1 + dy * t0));
+                    }
+                    current.push((x1 + dx * t1, y1 + dy * t1));
+                }
+                done += step;
+                pat_left -= step;
+                if pat_left <= 0.0001 {
+                    if on && current.len() >= 2 {
+                        runs.push(current.clone());
+                    }
+                    current = Vec::new();
+                    on = !on;
+                    pat_i = (pat_i + 1) % pattern.len();
+                    pat_left = pattern[pat_i];
+                    if pat_left <= 0.0001 {
+                        // zero-length pattern entry: skip it
+                        pat_i = (pat_i + 1) % pattern.len();
+                        pat_left = pattern[pat_i].max(0.0001);
+                        on = !on;
+                    }
+                }
+            }
+        }
+        if on && current.len() >= 2 {
+            runs.push(current);
+        }
+    }
+    let half = width / 2.0;
+    for run in runs.iter() {
+        if run.len() == 1 {
+            png_disc(cv, run[0].0, run[0].1, half, paint, alpha_mul);
+            continue;
+        }
+        let mut j = 0usize;
+        while j + 1 < run.len() {
+            let (x1, y1) = run[j];
+            let (x2, y2) = run[j + 1];
+            let dx = x2 - x1;
+            let dy = y2 - y1;
+            let len = (dx * dx + dy * dy).sqrt();
+            if len >= 0.0001 {
+                let (px, py) = (-dy / len * half, dx / len * half);
+                let quad = vec![
+                    (x1 + px, y1 + py),
+                    (x2 + px, y2 + py),
+                    (x2 - px, y2 - py),
+                    (x1 - px, y1 - py),
+                ];
+                png_fill_polys(cv, &vec![quad], paint, alpha_mul);
+            }
+            j += 1;
+        }
+        // Round joins everywhere (matches stroke-linejoin round-ish
+        // look of our diagrams and avoids gaps at acute angles).
+        let mut j2 = 1usize;
+        while j2 + 1 < run.len() {
+            png_disc(cv, run[j2].0, run[j2].1, half, paint, alpha_mul);
+            j2 += 1;
+        }
+        if round_cap || closed {
+            png_disc(cv, run[0].0, run[0].1, half, paint, alpha_mul);
+            let last = run[run.len() - 1];
+            png_disc(cv, last.0, last.1, half, paint, alpha_mul);
+        }
+    }
+}
+
+fn png_points_parse(raw: &str) -> Vec<(f64, f64)> {
+    let nums: Vec<f64> = raw
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|t| !t.is_empty())
+        .map(|t| png_num(t, 0.0))
+        .collect();
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut i = 0usize;
+    while i + 1 < nums.len() {
+        out.push((nums[i], nums[i + 1]));
+        i += 2;
+    }
+    out
+}
+
+/// Flatten an SVG path (M/L/H/V/Q/C/A/Z, absolute and relative) into
+/// subpaths plus a closed flag per subpath.
+fn png_path_parse(d: &str) -> (Vec<Vec<(f64, f64)>>, Vec<bool>) {
+    // Tokenize into commands and numbers.
+    #[derive(Clone)]
+    enum Tok {
+        Cmd(char),
+        Num(f64),
+    }
+    let chars: Vec<char> = d.chars().collect();
+    let mut toks: Vec<Tok> = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_alphabetic() {
+            toks.push(Tok::Cmd(c));
+            i += 1;
+        } else if c.is_ascii_digit() || c == '-' || c == '+' || c == '.' {
+            let start = i;
+            if c == '-' || c == '+' {
+                i += 1;
+            }
+            let mut seen_dot = false;
+            while i < chars.len()
+                && (chars[i].is_ascii_digit() || (chars[i] == '.' && !seen_dot))
+            {
+                if chars[i] == '.' {
+                    seen_dot = true;
+                }
+                i += 1;
+            }
+            if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
+                let mut j = i + 1;
+                if j < chars.len() && (chars[j] == '-' || chars[j] == '+') {
+                    j += 1;
+                }
+                if j < chars.len() && chars[j].is_ascii_digit() {
+                    i = j;
+                    while i < chars.len() && chars[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
+            }
+            let text: String = chars[start..i].iter().collect();
+            toks.push(Tok::Num(text.parse::<f64>().unwrap_or(0.0)));
+        } else {
+            i += 1;
+        }
+    }
+    let mut subpaths: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut closed: Vec<bool> = Vec::new();
+    let mut cur: Vec<(f64, f64)> = Vec::new();
+    let mut pos = (0.0f64, 0.0f64);
+    let mut start_pt = (0.0f64, 0.0f64);
+    let mut cmd = 'M';
+    let mut ti = 0usize;
+    let next_num = |toks: &Vec<Tok>, ti: &mut usize| -> Option<f64> {
+        if *ti < toks.len() {
+            if let Tok::Num(v) = toks[*ti] {
+                *ti += 1;
+                return Some(v);
+            }
+        }
+        None
+    };
+    let flush = |cur: &mut Vec<(f64, f64)>, subpaths: &mut Vec<Vec<(f64, f64)>>, closed: &mut Vec<bool>, is_closed: bool| {
+        if cur.len() >= 2 {
+            subpaths.push(cur.clone());
+            closed.push(is_closed);
+        } else if cur.len() == 1 {
+            subpaths.push(cur.clone());
+            closed.push(false);
+        }
+        cur.clear();
+    };
+    while ti < toks.len() {
+        if let Tok::Cmd(c) = toks[ti] {
+            cmd = c;
+            ti += 1;
+            if c == 'Z' || c == 'z' {
+                if !cur.is_empty() {
+                    cur.push(start_pt);
+                }
+                flush(&mut cur, &mut subpaths, &mut closed, true);
+                pos = start_pt;
+                continue;
+            }
+        }
+        let rel = cmd.is_lowercase();
+        let up = cmd.to_ascii_uppercase();
+        let base = if rel { pos } else { (0.0, 0.0) };
+        match up {
+            'M' => {
+                let x = next_num(&toks, &mut ti);
+                let y = next_num(&toks, &mut ti);
+                if let (Some(x), Some(y)) = (x, y) {
+                    flush(&mut cur, &mut subpaths, &mut closed, false);
+                    pos = (base.0 + x, base.1 + y);
+                    start_pt = pos;
+                    cur.push(pos);
+                    cmd = if rel { 'l' } else { 'L' };
+                } else {
+                    break;
+                }
+            }
+            'L' => {
+                let x = next_num(&toks, &mut ti);
+                let y = next_num(&toks, &mut ti);
+                if let (Some(x), Some(y)) = (x, y) {
+                    if cur.is_empty() {
+                        cur.push(pos);
+                    }
+                    pos = (base.0 + x, base.1 + y);
+                    cur.push(pos);
+                } else {
+                    break;
+                }
+            }
+            'H' => {
+                if let Some(x) = next_num(&toks, &mut ti) {
+                    if cur.is_empty() {
+                        cur.push(pos);
+                    }
+                    pos = (base.0 + x, pos.1);
+                    cur.push(pos);
+                } else {
+                    break;
+                }
+            }
+            'V' => {
+                if let Some(y) = next_num(&toks, &mut ti) {
+                    if cur.is_empty() {
+                        cur.push(pos);
+                    }
+                    pos = (pos.0, base.1 + y);
+                    cur.push(pos);
+                } else {
+                    break;
+                }
+            }
+            'Q' | 'T' => {
+                let (cx, cy, x, y) = if up == 'Q' {
+                    let a = next_num(&toks, &mut ti);
+                    let b = next_num(&toks, &mut ti);
+                    let cc = next_num(&toks, &mut ti);
+                    let dd = next_num(&toks, &mut ti);
+                    match (a, b, cc, dd) {
+                        (Some(a), Some(b), Some(cc), Some(dd)) => {
+                            (base.0 + a, base.1 + b, base.0 + cc, base.1 + dd)
+                        }
+                        _ => break,
+                    }
+                } else {
+                    let cc = next_num(&toks, &mut ti);
+                    let dd = next_num(&toks, &mut ti);
+                    match (cc, dd) {
+                        (Some(cc), Some(dd)) => (pos.0, pos.1, base.0 + cc, base.1 + dd),
+                        _ => break,
+                    }
+                };
+                if cur.is_empty() {
+                    cur.push(pos);
+                }
+                let (x0, y0) = pos;
+                let segs = 20usize;
+                let mut k = 1usize;
+                while k <= segs {
+                    let t = k as f64 / segs as f64;
+                    let mt = 1.0 - t;
+                    cur.push((
+                        mt * mt * x0 + 2.0 * mt * t * cx + t * t * x,
+                        mt * mt * y0 + 2.0 * mt * t * cy + t * t * y,
+                    ));
+                    k += 1;
+                }
+                pos = (x, y);
+            }
+            'C' | 'S' => {
+                let (c1x, c1y, c2x, c2y, x, y) = if up == 'C' {
+                    let vals: Vec<Option<f64>> = (0..6).map(|_| next_num(&toks, &mut ti)).collect();
+                    if vals.iter().any(|v| v.is_none()) {
+                        break;
+                    }
+                    let v: Vec<f64> = vals.iter().map(|o| o.unwrap_or(0.0)).collect();
+                    (base.0 + v[0], base.1 + v[1], base.0 + v[2], base.1 + v[3], base.0 + v[4], base.1 + v[5])
+                } else {
+                    let vals: Vec<Option<f64>> = (0..4).map(|_| next_num(&toks, &mut ti)).collect();
+                    if vals.iter().any(|v| v.is_none()) {
+                        break;
+                    }
+                    let v: Vec<f64> = vals.iter().map(|o| o.unwrap_or(0.0)).collect();
+                    (pos.0, pos.1, base.0 + v[0], base.1 + v[1], base.0 + v[2], base.1 + v[3])
+                };
+                if cur.is_empty() {
+                    cur.push(pos);
+                }
+                let (x0, y0) = pos;
+                let segs = 24usize;
+                let mut k = 1usize;
+                while k <= segs {
+                    let t = k as f64 / segs as f64;
+                    let mt = 1.0 - t;
+                    cur.push((
+                        mt * mt * mt * x0 + 3.0 * mt * mt * t * c1x + 3.0 * mt * t * t * c2x + t * t * t * x,
+                        mt * mt * mt * y0 + 3.0 * mt * mt * t * c1y + 3.0 * mt * t * t * c2y + t * t * t * y,
+                    ));
+                    k += 1;
+                }
+                pos = (x, y);
+            }
+            'A' => {
+                let vals: Vec<Option<f64>> = (0..7).map(|_| next_num(&toks, &mut ti)).collect();
+                if vals.iter().any(|v| v.is_none()) {
+                    break;
+                }
+                let v: Vec<f64> = vals.iter().map(|o| o.unwrap_or(0.0)).collect();
+                let (rx, ry) = (v[0].abs().max(0.01), v[1].abs().max(0.01));
+                let rot = v[2] * std::f64::consts::PI / 180.0;
+                let large = v[3] != 0.0;
+                let sweep = v[4] != 0.0;
+                let (x, y) = (base.0 + v[5], base.1 + v[6]);
+                if cur.is_empty() {
+                    cur.push(pos);
+                }
+                // Endpoint -> centre parametrisation (SVG spec F.6.5).
+                let (x0, y0) = pos;
+                let (cosr, sinr) = (rot.cos(), rot.sin());
+                let dx = (x0 - x) / 2.0;
+                let dy = (y0 - y) / 2.0;
+                let x1p = cosr * dx + sinr * dy;
+                let y1p = -sinr * dx + cosr * dy;
+                let mut rx2 = rx * rx;
+                let mut ry2 = ry * ry;
+                let lambda = x1p * x1p / rx2 + y1p * y1p / ry2;
+                if lambda > 1.0 {
+                    rx2 *= lambda;
+                    ry2 *= lambda;
+                }
+                let (rxe, rye) = (rx2.sqrt(), ry2.sqrt());
+                let num = (rx2 * ry2 - rx2 * y1p * y1p - ry2 * x1p * x1p).max(0.0);
+                let den = rx2 * y1p * y1p + ry2 * x1p * x1p;
+                let mut co = if den > 0.0 { (num / den).sqrt() } else { 0.0 };
+                if large == sweep {
+                    co = -co;
+                }
+                let cxp = co * rxe * y1p / rye;
+                let cyp = -co * rye * x1p / rxe;
+                let cx = cosr * cxp - sinr * cyp + (x0 + x) / 2.0;
+                let cy = sinr * cxp + cosr * cyp + (y0 + y) / 2.0;
+                let angle = |ux: f64, uy: f64, vx: f64, vy: f64| -> f64 {
+                    let dot = ux * vx + uy * vy;
+                    let len = (ux * ux + uy * uy).sqrt() * (vx * vx + vy * vy).sqrt();
+                    let mut a = (dot / len.max(0.000001)).clamp(-1.0, 1.0).acos();
+                    if ux * vy - uy * vx < 0.0 {
+                        a = -a;
+                    }
+                    a
+                };
+                let start_ang = angle(1.0, 0.0, (x1p - cxp) / rxe, (y1p - cyp) / rye);
+                let mut sweep_ang = angle(
+                    (x1p - cxp) / rxe,
+                    (y1p - cyp) / rye,
+                    (-x1p - cxp) / rxe,
+                    (-y1p - cyp) / rye,
+                );
+                if !sweep && sweep_ang > 0.0 {
+                    sweep_ang -= 2.0 * std::f64::consts::PI;
+                }
+                if sweep && sweep_ang < 0.0 {
+                    sweep_ang += 2.0 * std::f64::consts::PI;
+                }
+                let segs = ((sweep_ang.abs() / (std::f64::consts::PI / 24.0)).ceil() as usize).max(2);
+                let mut k = 1usize;
+                while k <= segs {
+                    let t = start_ang + sweep_ang * k as f64 / segs as f64;
+                    let ex = rxe * t.cos();
+                    let ey = rye * t.sin();
+                    cur.push((cx + cosr * ex - sinr * ey, cy + sinr * ex + cosr * ey));
+                    k += 1;
+                }
+                pos = (x, y);
+            }
+            _ => {
+                // Unknown command: skip one number to make progress.
+                if next_num(&toks, &mut ti).is_none() {
+                    break;
+                }
+            }
+        }
+    }
+    flush(&mut cur, &mut subpaths, &mut closed, false);
+    (subpaths, closed)
+}
+
+// ---- embedded glyph outlines ----
+// Outlines derived from Liberation Sans (Latin/symbols), DejaVu Sans
+// (arrows/check/star fallback) and Noto Sans Bengali (Bengali block),
+// flattened and quantized to 1/256 em. Record stream, sorted by
+// codepoint: varint(cp delta), varint(record len), record =
+// varint(advance), varint(contour count), per contour
+// varint(point count) then zigzag-varint delta points. The stream is
+// packed 4 bytes -> 5 base-90 chars (alphabet below, no quote or
+// backslash so it sits safely in a string literal).
+const PNG_FONT_ALPHABET: &str = "#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}";
+
+fn png_font_blob() -> Vec<u8> {
+    let alpha: Vec<char> = PNG_FONT_ALPHABET.chars().collect();
+    let mut table: Vec<i32> = vec![-1; 128];
+    let mut i = 0usize;
+    while i < alpha.len() {
+        table[alpha[i] as usize] = i as i32;
+        i += 1;
+    }
+    let chars: Vec<char> = PNG_FONT.chars().collect();
+    let mut out: Vec<u8> = Vec::new();
+    let mut j = 0usize;
+    while j + 5 <= chars.len() {
+        let mut n: u64 = 0;
+        let mut k = 5usize;
+        while k > 0 {
+            k -= 1;
+            let c = chars[j + k] as usize;
+            let v = if c < 128 && table[c] >= 0 { table[c] as u64 } else { 0 };
+            n = n * 90 + v;
+        }
+        out.push((n & 0xff) as u8);
+        out.push(((n >> 8) & 0xff) as u8);
+        out.push(((n >> 16) & 0xff) as u8);
+        out.push(((n >> 24) & 0xff) as u8);
+        j += 5;
+    }
+    out
+}
+
+fn png_read_varint(blob: &Vec<u8>, pos: &mut usize) -> u64 {
+    let mut result: u64 = 0;
+    let mut shift = 0u32;
+    while *pos < blob.len() {
+        let b = blob[*pos];
+        *pos += 1;
+        result |= ((b & 0x7f) as u64) << shift;
+        if b & 0x80 == 0 {
+            break;
+        }
+        shift += 7;
+        if shift >= 63 {
+            break;
+        }
+    }
+    result
+}
+
+/// Glyph for a codepoint: (advance in em, contours in em, y up).
+fn png_glyph(blob: &Vec<u8>, want_cp: u32) -> Option<(f64, Vec<Vec<(f64, f64)>>)> {
+    let mut pos = 0usize;
+    let mut cp: u64 = 0;
+    while pos < blob.len() {
+        cp += png_read_varint(blob, &mut pos);
+        let rec_len = png_read_varint(blob, &mut pos) as usize;
+        let rec_start = pos;
+        if cp == want_cp as u64 {
+            let advance = png_read_varint(blob, &mut pos) as f64 / 256.0;
+            let n_contours = png_read_varint(blob, &mut pos) as usize;
+            let mut contours: Vec<Vec<(f64, f64)>> = Vec::new();
+            let mut c = 0usize;
+            while c < n_contours {
+                let n_pts = png_read_varint(blob, &mut pos) as usize;
+                let mut poly: Vec<(f64, f64)> = Vec::new();
+                let (mut x, mut y) = (0i64, 0i64);
+                let mut p = 0usize;
+                while p < n_pts {
+                    let dxz = png_read_varint(blob, &mut pos) as i64;
+                    let dyz = png_read_varint(blob, &mut pos) as i64;
+                    x += (dxz >> 1) ^ -(dxz & 1);
+                    y += (dyz >> 1) ^ -(dyz & 1);
+                    poly.push((x as f64 / 256.0, y as f64 / 256.0));
+                    p += 1;
+                }
+                contours.push(poly);
+                c += 1;
+            }
+            return Some((advance, contours));
+        }
+        if cp > want_cp as u64 {
+            return None;
+        }
+        pos = rec_start + rec_len;
+    }
+    None
+}
+
+fn png_is_combining(cp: u32) -> bool {
+    (0x300..=0x36f).contains(&cp)
+        || cp == 0x981 || cp == 0x982 || cp == 0x983 || cp == 0x9bc
+        || (0x9be..=0x9c4).contains(&cp)
+        || cp == 0x9c7 || cp == 0x9c8 || cp == 0x9cb || cp == 0x9cc
+        || cp == 0x9cd || cp == 0x9d7 || cp == 0x9e2 || cp == 0x9e3
+        || cp == 0x200c || cp == 0x200d
+}
+
+/// Basic Bengali shaping for the embedded outlines: split into
+/// clusters (base + combining marks, virama joins the next base),
+/// move pre-base vowel signs (i/e/ai) before their cluster, and
+/// split o/au into e/ai before the cluster plus aa after it.
+fn png_shape_text(text: &str) -> Vec<char> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut clusters: Vec<Vec<char>> = Vec::new();
+    let mut join_next = false;
+    for ch in chars {
+        let cp = ch as u32;
+        if png_is_combining(cp) || join_next {
+            if clusters.is_empty() {
+                clusters.push(Vec::new());
+            }
+            let last = clusters.len() - 1;
+            clusters[last].push(ch);
+        } else {
+            clusters.push(vec![ch]);
+        }
+        join_next = cp == 0x9cd; // virama
+    }
+    let mut out: Vec<char> = Vec::new();
+    for cluster in clusters {
+        let mut pre: Vec<char> = Vec::new();
+        let mut body: Vec<char> = Vec::new();
+        for ch in cluster {
+            match ch as u32 {
+                0x9bf | 0x9c7 | 0x9c8 => pre.push(ch),
+                0x9cb => {
+                    pre.push('\u{9c7}');
+                    body.push('\u{9be}');
+                }
+                0x9cc => {
+                    pre.push('\u{9c8}');
+                    body.push('\u{9be}');
+                }
+                _ => body.push(ch),
+            }
+        }
+        for ch in pre {
+            out.push(ch);
+        }
+        for ch in body {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+type PngGlyphCache = Vec<(u32, f64, Vec<Vec<(f64, f64)>>)>;
+type PngAffine = (f64, f64, f64, f64, f64, f64);
+
+fn png_glyph_cached(
+    blob: &Vec<u8>,
+    cache: &mut PngGlyphCache,
+    cp: u32,
+) -> (f64, Vec<Vec<(f64, f64)>>) {
+    for (c, adv, contours) in cache.iter() {
+        if *c == cp {
+            return (*adv, contours.clone());
+        }
+    }
+    let (adv, contours) = match png_glyph(blob, cp) {
+        Some(g) => g,
+        None => {
+            if png_is_combining(cp) {
+                (0.0, Vec::new())
+            } else {
+                // .notdef: hollow box, 0.6em advance.
+                let box_poly = vec![
+                    (0.05, 0.0),
+                    (0.55, 0.0),
+                    (0.55, 0.7),
+                    (0.05, 0.7),
+                ];
+                let inner = vec![
+                    (0.13, 0.08),
+                    (0.13, 0.62),
+                    (0.47, 0.62),
+                    (0.47, 0.08),
+                ];
+                (0.6, vec![box_poly, inner])
+            }
+        }
+    };
+    cache.push((cp, adv, contours.clone()));
+    (adv, contours)
+}
+
+fn png_draw_text(
+    cv: &mut PngCanvas,
+    blob: &Vec<u8>,
+    cache: &mut PngGlyphCache,
+    text: &str,
+    x: f64,
+    y: f64,
+    st: &PngStyle,
+    transform: PngAffine,
+) {
+    let shaped = png_shape_text(text);
+    if shaped.is_empty() {
+        return;
+    }
+    let fs = st.font_size;
+    let mut total_w = 0.0;
+    for ch in shaped.iter() {
+        let (adv, _) = png_glyph_cached(blob, cache, *ch as u32);
+        total_w += adv * fs;
+    }
+    let mut pen_x = match st.anchor.as_str() {
+        "middle" => x - total_w / 2.0,
+        "end" => x - total_w,
+        _ => x,
+    };
+    let baseline_y = if st.baseline_central { y + fs * 0.35 } else { y };
+    let scale = png_affine_scale(transform);
+    for ch in shaped.iter() {
+        let (adv, contours) = png_glyph_cached(blob, cache, *ch as u32);
+        if !contours.is_empty() {
+            let mut polys: Vec<Vec<(f64, f64)>> = Vec::new();
+            for contour in contours.iter() {
+                let mut poly: Vec<(f64, f64)> = Vec::new();
+                for &(gx, gy) in contour.iter() {
+                    let shear = if st.italic { 0.18 * gy } else { 0.0 };
+                    let ux = pen_x + (gx + shear) * fs;
+                    let uy = baseline_y - gy * fs;
+                    poly.push(png_affine_apply(transform, ux, uy));
+                }
+                polys.push(poly);
+            }
+            // Halo stroke (paint-order: stroke in our SVG) under fill.
+            if st.stroke.present {
+                for poly in polys.iter() {
+                    png_stroke_polyline(
+                        cv,
+                        poly,
+                        (st.stroke_width * scale).max(0.5),
+                        &Vec::new(),
+                        true,
+                        true,
+                        &st.stroke,
+                        st.opacity * st.stroke_opacity,
+                    );
+                }
+            }
+            if st.fill.present {
+                png_fill_polys(cv, &polys, &st.fill, st.opacity * st.fill_opacity);
+                if st.bold {
+                    // Synthetic bold: stroke the outline in fill colour.
+                    for poly in polys.iter() {
+                        png_stroke_polyline(
+                            cv,
+                            poly,
+                            (fs * 0.03 * scale).max(0.5),
+                            &Vec::new(),
+                            true,
+                            true,
+                            &st.fill,
+                            st.opacity * st.fill_opacity,
+                        );
+                    }
+                }
+            }
+        }
+        pen_x += adv * fs;
+    }
+}
+
+#[derive(Clone)]
+struct PngMarker {
+    id: String,
+    vb: (f64, f64, f64, f64),
+    ref_x: f64,
+    ref_y: f64,
+    mw: f64,
+    mh: f64,
+    user_space: bool,
+    reverse_start: bool,
+    inner: String,
+}
+
+fn png_parse_markers(svg: &str) -> Vec<PngMarker> {
+    let mut out: Vec<PngMarker> = Vec::new();
+    let mut rest = svg;
+    while let Some(start) = rest.find("<marker") {
+        let after = &rest[start..];
+        let tag_end = match after.find('>') {
+            Some(e) => e,
+            None => break,
+        };
+        let attrs = png_parse_attrs(&after[1..tag_end]);
+        let inner_start = tag_end + 1;
+        let inner_end = after[inner_start..]
+            .find("</marker>")
+            .map(|e| inner_start + e)
+            .unwrap_or(after.len());
+        let vb_nums: Vec<f64> = png_attr(&attrs, "viewBox")
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|t| !t.is_empty())
+            .map(|t| png_num(t, 0.0))
+            .collect();
+        let vb = if vb_nums.len() == 4 {
+            (vb_nums[0], vb_nums[1], vb_nums[2], vb_nums[3])
+        } else {
+            (0.0, 0.0, 10.0, 10.0)
+        };
+        out.push(PngMarker {
+            id: png_attr(&attrs, "id"),
+            vb,
+            ref_x: png_num(&png_attr(&attrs, "refX"), 0.0),
+            ref_y: png_num(&png_attr(&attrs, "refY"), 0.0),
+            mw: png_num(&png_attr(&attrs, "markerWidth"), 3.0),
+            mh: png_num(&png_attr(&attrs, "markerHeight"), 3.0),
+            user_space: png_attr(&attrs, "markerUnits") == "userSpaceOnUse",
+            reverse_start: png_attr(&attrs, "orient") == "auto-start-reverse",
+            inner: after[inner_start..inner_end].to_string(),
+        });
+        rest = &after[inner_end..];
+    }
+    out
+}
+
+fn png_decode_entities(text: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == '&' {
+            // find ';' within a short window
+            let mut j = i + 1;
+            let mut found = false;
+            while j < chars.len() && j <= i + 10 {
+                if chars[j] == ';' {
+                    found = true;
+                    break;
+                }
+                j += 1;
+            }
+            if found {
+                let ent: String = chars[i + 1..j].iter().collect();
+                let decoded: Option<char> = match ent.as_str() {
+                    "amp" => Some('&'),
+                    "lt" => Some('<'),
+                    "gt" => Some('>'),
+                    "quot" => Some('"'),
+                    "apos" => Some('\''),
+                    "nbsp" => Some(' '),
+                    _ => {
+                        if let Some(hex) = ent.strip_prefix("#x") {
+                            u32::from_str_radix(hex, 16).ok().and_then(char::from_u32)
+                        } else if let Some(dec) = ent.strip_prefix('#') {
+                            dec.parse::<u32>().ok().and_then(char::from_u32)
+                        } else {
+                            None
+                        }
+                    }
+                };
+                if let Some(c) = decoded {
+                    out.push(c);
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn png_strip_tags(text: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in text.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ => {
+                if !in_tag {
+                    out.push(c);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Draw one shape element's fill + stroke + markers. `subpaths` are
+/// in user coordinates; `closed[i]` marks closed subpaths.
+fn png_draw_shape(
+    cv: &mut PngCanvas,
+    blob: &Vec<u8>,
+    cache: &mut PngGlyphCache,
+    subpaths: &Vec<Vec<(f64, f64)>>,
+    closed: &Vec<bool>,
+    st: &PngStyle,
+    transform: PngAffine,
+    attrs: &Vec<(String, String)>,
+    classes: &Vec<(String, String)>,
+    markers: &Vec<PngMarker>,
+    depth: usize,
+) {
+    let scale = png_affine_scale(transform);
+    let device: Vec<Vec<(f64, f64)>> = subpaths
+        .iter()
+        .map(|sp| sp.iter().map(|&(x, y)| png_affine_apply(transform, x, y)).collect())
+        .collect();
+    if st.fill.present {
+        png_fill_polys(cv, &device, &st.fill, st.opacity * st.fill_opacity);
+    }
+    if st.stroke.present && st.stroke_width > 0.0 {
+        let dash_dev: Vec<f64> = st.dash.iter().map(|v| v * scale).collect();
+        let mut i = 0usize;
+        while i < device.len() {
+            let is_closed = i < closed.len() && closed[i];
+            png_stroke_polyline(
+                cv,
+                &device[i],
+                st.stroke_width * scale,
+                &dash_dev,
+                is_closed,
+                st.linecap_round,
+                &st.stroke,
+                st.opacity * st.stroke_opacity,
+            );
+            i += 1;
+        }
+    }
+    if depth > 2 || subpaths.is_empty() {
+        return;
+    }
+    // Markers at the first point of the first subpath and the last
+    // point of the last subpath, oriented along the path.
+    for (attr_name, is_start) in [("marker-start", true), ("marker-end", false)] {
+        let raw = png_attr(attrs, attr_name);
+        if raw.is_empty() {
+            continue;
+        }
+        let id = raw
+            .trim()
+            .trim_start_matches("url(#")
+            .trim_end_matches(')')
+            .to_string();
+        let marker = match markers.iter().find(|m| m.id == id) {
+            Some(m) => m.clone(),
+            None => continue,
+        };
+        let (vertex, dir) = if is_start {
+            let sp = &subpaths[0];
+            if sp.is_empty() {
+                continue;
+            }
+            let v = sp[0];
+            let mut d = (1.0, 0.0);
+            for &p in sp.iter().skip(1) {
+                if (p.0 - v.0).abs() > 0.001 || (p.1 - v.1).abs() > 0.001 {
+                    d = (p.0 - v.0, p.1 - v.1);
+                    break;
+                }
+            }
+            (v, d)
+        } else {
+            let sp = &subpaths[subpaths.len() - 1];
+            if sp.is_empty() {
+                continue;
+            }
+            let v = sp[sp.len() - 1];
+            let mut d = (1.0, 0.0);
+            let mut k = sp.len();
+            while k > 1 {
+                k -= 1;
+                let p = sp[k - 1];
+                if (v.0 - p.0).abs() > 0.001 || (v.1 - p.1).abs() > 0.001 {
+                    d = (v.0 - p.0, v.1 - p.1);
+                    break;
+                }
+            }
+            (v, d)
+        };
+        let mut angle = dir.1.atan2(dir.0);
+        if is_start && marker.reverse_start {
+            angle += std::f64::consts::PI;
+        }
+        let (sx, sy) = if marker.user_space {
+            (marker.mw / marker.vb.2.max(0.01), marker.mh / marker.vb.3.max(0.01))
+        } else {
+            (
+                marker.mw * st.stroke_width / marker.vb.2.max(0.01),
+                marker.mh * st.stroke_width / marker.vb.3.max(0.01),
+            )
+        };
+        let (sin_a, cos_a) = (angle.sin(), angle.cos());
+        let local: PngAffine = png_affine_mul(
+            (1.0, 0.0, 0.0, 1.0, vertex.0, vertex.1),
+            png_affine_mul(
+                (cos_a, sin_a, -sin_a, cos_a, 0.0, 0.0),
+                png_affine_mul(
+                    (sx, 0.0, 0.0, sy, 0.0, 0.0),
+                    (1.0, 0.0, 0.0, 1.0, -marker.ref_x, -marker.ref_y),
+                ),
+            ),
+        );
+        let total = png_affine_mul(transform, local);
+        png_render_elements(cv, blob, cache, &marker.inner, total, classes, markers, depth + 1);
+    }
+}
+
+fn png_ellipse_poly(cx: f64, cy: f64, rx: f64, ry: f64) -> Vec<(f64, f64)> {
+    let segs = 48usize;
+    let mut poly: Vec<(f64, f64)> = Vec::new();
+    let mut i = 0usize;
+    while i < segs {
+        let t = i as f64 / segs as f64 * 2.0 * std::f64::consts::PI;
+        poly.push((cx + rx * t.cos(), cy + ry * t.sin()));
+        i += 1;
+    }
+    poly
+}
+
+fn png_rounded_rect_poly(x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64) -> Vec<(f64, f64)> {
+    let rx = rx.min(w / 2.0).max(0.0);
+    let ry = ry.min(h / 2.0).max(0.0);
+    if rx <= 0.01 || ry <= 0.01 {
+        return vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+    }
+    let mut poly: Vec<(f64, f64)> = Vec::new();
+    let corners = [
+        (x + w - rx, y + ry, -90.0),
+        (x + w - rx, y + h - ry, 0.0),
+        (x + rx, y + h - ry, 90.0),
+        (x + rx, y + ry, 180.0),
+    ];
+    for (cx, cy, start_deg) in corners {
+        let segs = 8usize;
+        let mut i = 0usize;
+        while i <= segs {
+            let t = (start_deg + 90.0 * i as f64 / segs as f64) * std::f64::consts::PI / 180.0;
+            poly.push((cx + rx * t.cos(), cy + ry * t.sin()));
+            i += 1;
+        }
+    }
+    poly
+}
+
+fn png_render_elements(
+    cv: &mut PngCanvas,
+    blob: &Vec<u8>,
+    cache: &mut PngGlyphCache,
+    svg: &str,
+    transform: PngAffine,
+    classes: &Vec<(String, String)>,
+    markers: &Vec<PngMarker>,
+    depth: usize,
+) {
+    let bytes = svg.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        // find tag end, respecting quoted attribute values
+        let mut j = i + 1;
+        let mut quote: u8 = 0;
+        while j < bytes.len() {
+            let b = bytes[j];
+            if quote != 0 {
+                if b == quote {
+                    quote = 0;
+                }
+            } else if b == b'"' || b == b'\'' {
+                quote = b;
+            } else if b == b'>' {
+                break;
+            }
+            j += 1;
+        }
+        if j >= bytes.len() {
+            break;
+        }
+        let tag = &svg[i + 1..j];
+        let tag_trim = tag.trim();
+        i = j + 1;
+        if tag_trim.starts_with('/') || tag_trim.starts_with('!') || tag_trim.starts_with('?') {
+            continue;
+        }
+        let name_end = tag_trim
+            .find(|c: char| c.is_whitespace() || c == '/')
+            .unwrap_or(tag_trim.len());
+        let name = &tag_trim[..name_end];
+        match name {
+            "style" | "defs" | "title" | "filter" => {
+                let close = format!("</{}>", name);
+                if let Some(end) = svg[i..].find(&close) {
+                    i += end + close.len();
+                }
+            }
+            "svg" | "a" | "g" | "marker" => {
+                // transparent containers (the handDrawn filter on <g>
+                // is intentionally not applied in PNG output)
+            }
+            "text" => {
+                let attrs = png_parse_attrs(tag_trim);
+                let st = png_element_style(&attrs, classes);
+                let elem_transform = {
+                    let raw = png_attr(&attrs, "transform");
+                    if raw.is_empty() {
+                        transform
+                    } else {
+                        png_affine_mul(transform, png_parse_transform(&raw))
+                    }
+                };
+                let close = "</text>";
+                let (content, advance) = match svg[i..].find(close) {
+                    Some(end) => (&svg[i..i + end], end + close.len()),
+                    None => ("", 0),
+                };
+                let text = png_decode_entities(&png_strip_tags(content));
+                let x = png_num(&png_attr(&attrs, "x"), 0.0);
+                let y = png_num(&png_attr(&attrs, "y"), 0.0);
+                if !text.trim().is_empty() {
+                    png_draw_text(cv, blob, cache, &text, x, y, &st, elem_transform);
+                }
+                i += advance;
+            }
+            "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "path" => {
+                let attrs = png_parse_attrs(tag_trim);
+                let st = png_element_style(&attrs, classes);
+                let elem_transform = {
+                    let raw = png_attr(&attrs, "transform");
+                    if raw.is_empty() {
+                        transform
+                    } else {
+                        png_affine_mul(transform, png_parse_transform(&raw))
+                    }
+                };
+                let (subpaths, closed): (Vec<Vec<(f64, f64)>>, Vec<bool>) = match name {
+                    "rect" => {
+                        let x = png_num(&png_attr(&attrs, "x"), 0.0);
+                        let y = png_num(&png_attr(&attrs, "y"), 0.0);
+                        let w = png_num(&png_attr(&attrs, "width"), 0.0);
+                        let h = png_num(&png_attr(&attrs, "height"), 0.0);
+                        let rx_raw = png_attr(&attrs, "rx");
+                        let ry_raw = png_attr(&attrs, "ry");
+                        let rx = png_num(&rx_raw, 0.0);
+                        let ry = if ry_raw.is_empty() { rx } else { png_num(&ry_raw, 0.0) };
+                        (vec![png_rounded_rect_poly(x, y, w, h, rx, ry)], vec![true])
+                    }
+                    "circle" => {
+                        let cx = png_num(&png_attr(&attrs, "cx"), 0.0);
+                        let cy = png_num(&png_attr(&attrs, "cy"), 0.0);
+                        let r = png_num(&png_attr(&attrs, "r"), 0.0);
+                        (vec![png_ellipse_poly(cx, cy, r, r)], vec![true])
+                    }
+                    "ellipse" => {
+                        let cx = png_num(&png_attr(&attrs, "cx"), 0.0);
+                        let cy = png_num(&png_attr(&attrs, "cy"), 0.0);
+                        let rx = png_num(&png_attr(&attrs, "rx"), 0.0);
+                        let ry = png_num(&png_attr(&attrs, "ry"), 0.0);
+                        (vec![png_ellipse_poly(cx, cy, rx, ry)], vec![true])
+                    }
+                    "line" => {
+                        let p1 = (png_num(&png_attr(&attrs, "x1"), 0.0), png_num(&png_attr(&attrs, "y1"), 0.0));
+                        let p2 = (png_num(&png_attr(&attrs, "x2"), 0.0), png_num(&png_attr(&attrs, "y2"), 0.0));
+                        (vec![vec![p1, p2]], vec![false])
+                    }
+                    "polyline" => (vec![png_points_parse(&png_attr(&attrs, "points"))], vec![false]),
+                    "polygon" => (vec![png_points_parse(&png_attr(&attrs, "points"))], vec![true]),
+                    _ => png_path_parse(&png_attr(&attrs, "d")),
+                };
+                // Lines/polylines/paths with fill:none still need the
+                // stroke; png_draw_shape handles both.
+                png_draw_shape(
+                    cv, blob, cache, &subpaths, &closed, &st, elem_transform,
+                    &attrs, classes, markers, depth,
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---- PNG encoding ----
+
+fn png_crc32(data: &Vec<u8>) -> u32 {
+    let mut crc: u32 = 0xffffffff;
+    for &b in data.iter() {
+        crc ^= b as u32;
+        let mut k = 0;
+        while k < 8 {
+            if crc & 1 != 0 {
+                crc = (crc >> 1) ^ 0xedb88320;
+            } else {
+                crc >>= 1;
+            }
+            k += 1;
+        }
+    }
+    crc ^ 0xffffffff
+}
+
+fn png_adler32(data: &Vec<u8>) -> u32 {
+    let mut a: u32 = 1;
+    let mut b: u32 = 0;
+    for &byte in data.iter() {
+        a = (a + byte as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+struct PngBitWriter {
+    bytes: Vec<u8>,
+    cur: u32,
+    nbits: u32,
+}
+
+fn png_bits_write(w: &mut PngBitWriter, value: u32, nbits: u32) {
+    w.cur |= value << w.nbits;
+    w.nbits += nbits;
+    while w.nbits >= 8 {
+        w.bytes.push((w.cur & 0xff) as u8);
+        w.cur >>= 8;
+        w.nbits -= 8;
+    }
+}
+
+fn png_bits_write_huff(w: &mut PngBitWriter, code: u32, nbits: u32) {
+    // Huffman codes are packed most-significant bit first.
+    let mut rev: u32 = 0;
+    let mut i = 0u32;
+    while i < nbits {
+        rev = (rev << 1) | ((code >> i) & 1);
+        i += 1;
+    }
+    png_bits_write(w, rev, nbits);
+}
+
+fn png_fixed_lit_code(sym: u32) -> (u32, u32) {
+    if sym < 144 {
+        (0x30 + sym, 8)
+    } else if sym < 256 {
+        (0x190 + (sym - 144), 9)
+    } else if sym < 280 {
+        (sym - 256, 7)
+    } else {
+        (0xc0 + (sym - 280), 8)
+    }
+}
+
+fn png_deflate_fixed(data: &Vec<u8>) -> Vec<u8> {
+    const LEN_BASE: [u32; 29] = [
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51,
+        59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+    ];
+    const LEN_EXTRA: [u32; 29] = [
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4,
+        4, 5, 5, 5, 5, 0,
+    ];
+    const DIST_BASE: [u32; 30] = [
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385,
+        513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385,
+        24577,
+    ];
+    const DIST_EXTRA: [u32; 30] = [
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9,
+        10, 10, 11, 11, 12, 12, 13, 13,
+    ];
+    let n = data.len();
+    let hash = |data: &Vec<u8>, i: usize| -> usize {
+        let v = (data[i] as u32) << 16 | (data[i + 1] as u32) << 8 | data[i + 2] as u32;
+        ((v.wrapping_mul(0x9e3779b1)) >> 17) as usize & 0x7fff
+    };
+    let mut head: Vec<i32> = vec![-1; 32768];
+    let mut prev: Vec<i32> = vec![-1; n];
+    let mut w = PngBitWriter { bytes: Vec::new(), cur: 0, nbits: 0 };
+    png_bits_write(&mut w, 1, 1); // BFINAL
+    png_bits_write(&mut w, 1, 2); // BTYPE=01 fixed Huffman
+    let mut i = 0usize;
+    while i < n {
+        let mut best_len = 0usize;
+        let mut best_dist = 0usize;
+        if i + 3 <= n {
+            let h = hash(data, i);
+            let mut cand = head[h];
+            let mut chain = 0;
+            while cand >= 0 && chain < 32 {
+                let c = cand as usize;
+                let dist = i - c;
+                if dist == 0 || dist > 32768 {
+                    break;
+                }
+                let max_len = (n - i).min(258);
+                let mut len = 0usize;
+                while len < max_len && data[c + len] == data[i + len] {
+                    len += 1;
+                }
+                if len >= 3 && len > best_len {
+                    best_len = len;
+                    best_dist = dist;
+                    if len >= 258 {
+                        break;
+                    }
+                }
+                cand = prev[c];
+                chain += 1;
+            }
+            prev[i] = head[h];
+            head[h] = i as i32;
+        }
+        if best_len >= 3 {
+            // length symbol
+            let mut sym = 28usize;
+            while sym > 0 && (LEN_BASE[sym] as usize) > best_len {
+                sym -= 1;
+            }
+            let (code, bits) = png_fixed_lit_code(257 + sym as u32);
+            png_bits_write_huff(&mut w, code, bits);
+            if LEN_EXTRA[sym] > 0 {
+                png_bits_write(&mut w, (best_len - LEN_BASE[sym] as usize) as u32, LEN_EXTRA[sym]);
+            }
+            let mut dsym = 29usize;
+            while dsym > 0 && (DIST_BASE[dsym] as usize) > best_dist {
+                dsym -= 1;
+            }
+            png_bits_write_huff(&mut w, dsym as u32, 5);
+            if DIST_EXTRA[dsym] > 0 {
+                png_bits_write(&mut w, (best_dist - DIST_BASE[dsym] as usize) as u32, DIST_EXTRA[dsym]);
+            }
+            // insert hash entries for the covered positions
+            let end = (i + best_len).min(n.saturating_sub(2));
+            let mut j = i + 1;
+            while j < end {
+                let h = hash(data, j);
+                prev[j] = head[h];
+                head[h] = j as i32;
+                j += 1;
+            }
+            i += best_len;
+        } else {
+            let (code, bits) = png_fixed_lit_code(data[i] as u32);
+            png_bits_write_huff(&mut w, code, bits);
+            i += 1;
+        }
+    }
+    let (code, bits) = png_fixed_lit_code(256);
+    png_bits_write_huff(&mut w, code, bits);
+    if w.nbits > 0 {
+        w.bytes.push((w.cur & 0xff) as u8);
+    }
+    w.bytes
+}
+
+fn png_deflate_stored(data: &Vec<u8>) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0usize;
+    if data.is_empty() {
+        out.extend_from_slice(&[1, 0, 0, 0xff, 0xff]);
+        return out;
+    }
+    while i < data.len() {
+        let chunk = (data.len() - i).min(65535);
+        let last = i + chunk >= data.len();
+        out.push(if last { 1 } else { 0 });
+        out.push((chunk & 0xff) as u8);
+        out.push(((chunk >> 8) & 0xff) as u8);
+        let nchunk = !chunk as u16;
+        out.push((nchunk & 0xff) as u8);
+        out.push(((nchunk >> 8) & 0xff) as u8);
+        out.extend_from_slice(&data[i..i + chunk]);
+        i += chunk;
+    }
+    out
+}
+
+fn png_zlib_compress(data: &Vec<u8>) -> Vec<u8> {
+    let fixed = png_deflate_fixed(data);
+    let stored = png_deflate_stored(data);
+    let body = if fixed.len() <= stored.len() { fixed } else { stored };
+    let mut out: Vec<u8> = vec![0x78, 0x9c];
+    out.extend_from_slice(&body);
+    let adler = png_adler32(data);
+    out.extend_from_slice(&adler.to_be_bytes());
+    out
+}
+
+fn png_chunk(out: &mut Vec<u8>, kind: &str, data: &Vec<u8>) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    let mut crc_data: Vec<u8> = kind.as_bytes().to_vec();
+    crc_data.extend_from_slice(data);
+    out.extend_from_slice(kind.as_bytes());
+    out.extend_from_slice(data);
+    out.extend_from_slice(&png_crc32(&crc_data).to_be_bytes());
+}
+
+/// Rasterize our own SVG output to PNG bytes. Output pixel size comes
+/// from the root width/height when numeric (mmdc -w/-H/-s already
+/// applied by apply_size), else the viewBox size. Supersampling
+/// (up to 4x, pixel-budgeted) provides antialiasing.
+fn svg_to_png(svg: &str) -> Result<Vec<u8>, String> {
+    // Root element attributes.
+    let root_start = svg.find("<svg").ok_or("internal: no svg root".to_string())?;
+    let root_end = svg[root_start..]
+        .find('>')
+        .map(|e| root_start + e)
+        .ok_or("internal: unterminated svg root".to_string())?;
+    let root_attrs = png_parse_attrs(&svg[root_start + 1..root_end]);
+    let vb_nums: Vec<f64> = png_attr(&root_attrs, "viewBox")
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|t| !t.is_empty())
+        .map(|t| png_num(t, 0.0))
+        .collect();
+    if vb_nums.len() != 4 || vb_nums[2] <= 0.0 || vb_nums[3] <= 0.0 {
+        return Err("internal: svg has no usable viewBox".to_string());
+    }
+    let (vb_x, vb_y, vb_w, vb_h) = (vb_nums[0], vb_nums[1], vb_nums[2], vb_nums[3]);
+    let width_attr = png_attr(&root_attrs, "width");
+    let height_attr = png_attr(&root_attrs, "height");
+    let out_w_f = if width_attr.ends_with('%') || width_attr.is_empty() {
+        vb_w
+    } else {
+        png_num(&width_attr, vb_w)
+    };
+    let out_h_f = if height_attr.ends_with('%') || height_attr.is_empty() {
+        vb_h
+    } else {
+        png_num(&height_attr, vb_h)
+    };
+    let out_w = out_w_f.round().max(1.0) as usize;
+    let out_h = out_h_f.round().max(1.0) as usize;
+    if out_w > 20000 || out_h > 20000 || out_w.saturating_mul(out_h) > 64_000_000 {
+        return Err(format!(
+            "PNG output too large ({}x{}); reduce -w/-H/-s",
+            out_w, out_h
+        ));
+    }
+    let mut ss = 4usize;
+    while ss > 1 && out_w * out_h * ss * ss > 9_000_000 {
+        ss -= 1;
+    }
+    let mut canvas = PngCanvas {
+        w: out_w * ss,
+        h: out_h * ss,
+        px: vec![0u8; out_w * ss * out_h * ss * 4],
+    };
+    // preserveAspectRatio="xMidYMid meet" letterboxing.
+    let scale = (out_w as f64 / vb_w).min(out_h as f64 / vb_h);
+    let off_x = (out_w as f64 - vb_w * scale) / 2.0 - vb_x * scale;
+    let off_y = (out_h as f64 - vb_h * scale) / 2.0 - vb_y * scale;
+    let view: PngAffine = (
+        scale * ss as f64,
+        0.0,
+        0.0,
+        scale * ss as f64,
+        off_x * ss as f64,
+        off_y * ss as f64,
+    );
+    let classes = png_parse_classes(svg);
+    let markers = png_parse_markers(svg);
+    let blob = png_font_blob();
+    let mut cache: PngGlyphCache = Vec::new();
+    png_render_elements(&mut canvas, &blob, &mut cache, svg, view, &classes, &markers, 0);
+    // Downsample premultiplied supersampled pixels, unpremultiply.
+    let mut rgba: Vec<u8> = vec![0u8; out_w * out_h * 4];
+    let n = (ss * ss) as u32;
+    let mut y = 0usize;
+    while y < out_h {
+        let mut x = 0usize;
+        while x < out_w {
+            let mut sums = [0u32; 4];
+            let mut dy = 0usize;
+            while dy < ss {
+                let mut dx = 0usize;
+                while dx < ss {
+                    let idx = ((y * ss + dy) * canvas.w + x * ss + dx) * 4;
+                    sums[0] += canvas.px[idx] as u32;
+                    sums[1] += canvas.px[idx + 1] as u32;
+                    sums[2] += canvas.px[idx + 2] as u32;
+                    sums[3] += canvas.px[idx + 3] as u32;
+                    dx += 1;
+                }
+                dy += 1;
+            }
+            let a = (sums[3] + n / 2) / n;
+            let out_idx = (y * out_w + x) * 4;
+            if a == 0 {
+                rgba[out_idx + 3] = 0;
+            } else if a >= 255 {
+                rgba[out_idx] = ((sums[0] + n / 2) / n).min(255) as u8;
+                rgba[out_idx + 1] = ((sums[1] + n / 2) / n).min(255) as u8;
+                rgba[out_idx + 2] = ((sums[2] + n / 2) / n).min(255) as u8;
+                rgba[out_idx + 3] = 255;
+            } else {
+                // sums are premultiplied averages * n; divide by alpha.
+                let un = |s: u32| -> u8 {
+                    ((s as f64 / sums[3] as f64) * 255.0).round().clamp(0.0, 255.0) as u8
+                };
+                rgba[out_idx] = un(sums[0]);
+                rgba[out_idx + 1] = un(sums[1]);
+                rgba[out_idx + 2] = un(sums[2]);
+                rgba[out_idx + 3] = a as u8;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    // Filter rows (choose per-row by sum of |signed byte|).
+    let stride = out_w * 4;
+    let mut filtered: Vec<u8> = Vec::with_capacity((stride + 1) * out_h);
+    let mut row = 0usize;
+    while row < out_h {
+        let cur = &rgba[row * stride..(row + 1) * stride];
+        let prev: Option<&[u8]> = if row == 0 {
+            None
+        } else {
+            Some(&rgba[(row - 1) * stride..row * stride])
+        };
+        let mut best_filter = 0u8;
+        let mut best_score = u64::MAX;
+        let mut best_bytes: Vec<u8> = Vec::new();
+        let mut filter = 0u8;
+        while filter <= 4 {
+            let mut bytes: Vec<u8> = Vec::with_capacity(stride);
+            let mut score: u64 = 0;
+            let mut i = 0usize;
+            while i < stride {
+                let left = if i >= 4 { cur[i - 4] as i32 } else { 0 };
+                let up = prev.map(|p| p[i] as i32).unwrap_or(0);
+                let up_left = if i >= 4 {
+                    prev.map(|p| p[i - 4] as i32).unwrap_or(0)
+                } else {
+                    0
+                };
+                let pred = match filter {
+                    0 => 0,
+                    1 => left,
+                    2 => up,
+                    3 => (left + up) / 2,
+                    _ => {
+                        let p = left + up - up_left;
+                        let pa = (p - left).abs();
+                        let pb = (p - up).abs();
+                        let pc = (p - up_left).abs();
+                        if pa <= pb && pa <= pc {
+                            left
+                        } else if pb <= pc {
+                            up
+                        } else {
+                            up_left
+                        }
+                    }
+                };
+                let v = (cur[i] as i32 - pred) as u8;
+                score += (v as i8 as i32).unsigned_abs() as u64;
+                if score >= best_score {
+                    break;
+                }
+                bytes.push(v);
+                i += 1;
+            }
+            if score < best_score {
+                best_score = score;
+                best_filter = filter;
+                best_bytes = bytes;
+            }
+            filter += 1;
+        }
+        filtered.push(best_filter);
+        filtered.extend_from_slice(&best_bytes);
+        row += 1;
+    }
+    let mut png: Vec<u8> = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    let mut ihdr: Vec<u8> = Vec::new();
+    ihdr.extend_from_slice(&(out_w as u32).to_be_bytes());
+    ihdr.extend_from_slice(&(out_h as u32).to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+    png_chunk(&mut png, "IHDR", &ihdr);
+    png_chunk(&mut png, "IDAT", &png_zlib_compress(&filtered));
+    png_chunk(&mut png, "IEND", &Vec::new());
+    Ok(png)
+}
+
+const PNG_FONT: &str = concat!(
+    "`QE)#F]HW#fXSU,S?`P#jE#i.I*2@/7dH>#P,;%$+>iO#N4}.?vU7q2G({%#._2'#VJlF##P1N#7*$l:QSBF)0>>p<{L7,=}-.p<",
+    "}L7,=okC^)7E-(;{kC^)l^G,=`=>p<'_G,=`=>p<CSBF)Sj#N#g-.+#16O6N]C3i#^94%$]`S)%:2h,':.#_)Mh9G)IX?o%zTfcB",
+    "(%6W%_w.V%:{Z)&(0:Y'=t3.(f]0+&j5x'$'lc%#fTgk#=0g?%bRBr'E<kn$L}F,'mb>'$G9WA%b;g?%/)(n%jrgo&?1KF)V2lr'",
+    "yrcm$RBT{,s.;p_.DB+'P,g'%}s](%q=ZG@Kl-W%%=tD33_C@&Aumk$MPSl$`pN,>qH$@%@V`'R<Y8<$#3pZ>sNou)ohEp&kA=k#",
+    ",MpV%PT+.(<qVb+l}x1*C[LX&AeF'$z:w?%Cr4E('c6hDySP&#;x1f#jjR*<%(5k#?/[A&d:wu)xgUJ+TA=E(kTo?%6^+S#PqV,'",
+    "8^%2*L/`b++eF](#(.W%Q&oZ>@b#_)FfkT$&U2A&>)^{,I3uF)xXr=$x]N,'KpGmFg(4:#WLOo%^w[q'8*I=$evBT#*.KY&kYRY'",
+    "l|T(%d4fJ#uy'@1vG^u)A>EE(=kOt(4dlF)B6Vu)|pMp&[95k#j<_W%YX/1)`=Tl$Q<r=$Q5cT$bVX[')&v^)U/^^)P71U$$(`D'",
+    "giTv)RGG,'.TP['L[KY&f^;)%Me'g,Nkho%0OpD'V1u_)*BEW&Uv2r&mVZM#/SO+'_2?V%mVgj#Bz$p&XSiH*I_b+&z:GV%h}c)&",
+    "1Lvl0Z2=3*mUg2*>(wp&,IVD(G;dr'+wfk#/g`&$9N:)&o]<s3G({%#._2'#J:aA#E;tE#QEpb+38>2*[4m_)'aB`)%{:w)J%Uv)",
+    "c.'I*{lfJ+,p^J+Ol1x*r8^v)?e3w)#cr&#qA*`)HEV2*ahu3+88.`5D3}?F_:/##$gsm$ekho%Ntbs'H^nP-f6[/(x3b+&1ZjU$",
+    "KUuS#lu+l#S8n@%[}uq&bwYs'%*@[(0;_-'BKVW%<x_'$D9LY<Z$CMIQWR+&6QG=/,/(N,^$({)#xDc4jRlu3_].i+pxkEIq#J{M",
+    "Tt/##g-$##UF&##YH&##Y0$##cC&##@&I35m5Fu0E>As(]{_o&Z2Z%#'}p[(CYt$#G`:m%g0`[(lUC:CKlQ=#>E2%$--hl0^pfT0",
+    "..G@#dvb*=UeX&#V:<:#.6jF#[$;^#``LJ+4ulF)oP*r'<9wp&PxJ<#RIC)%{;m.(qd00)RgQ`*L/`b+GBv^)d)D.(/=3Y&I%h'$",
+    "'=Jm$-$tr'AA't(f9lw*7%]#Pk*<l#)=Jm$K4)s'bJSF)_}2A&&:j=${eY%#>'%($wTC)%<6m.(4>Z/)7E<X&Y]sT$O-d<#vo0:#",
+    "u:$##fj%##-{d^1CM2G1%AX>R^d%##k>)HGa3ab)pU)Z&?vJ/(t`*/(/kbZ'Ca]X&7GRT$beoj#3$tr'h5gu)cQ5p&q3sR.taP+&",
+    "tyw](tu24+vX`1*L}F,'iK.'$.Xll$T}vp&>p`t(ydYH)>etA&qt,)Rw_QL,$3nF#D[+^#E+f@%*6&u(kb.z+B6Vu)bJPC'#u7>$",
+    "zuN'%H|$^(BWe3+vJ<X&p&X>$?B3w)3#eF)%eg2)bcc/)9Dq&$d0?o%tlLv)ITVD(&{ll$B=LS$S*8['7WK_)Q4pb+Pe{/)k_`V%",
+    ":>Mk#0QFu(eEP6,8Th,'.ygCG,S);[y1/57Bu-L7a'###?@Nq`TQ$##BYO'#/I?RPmx9:#Fhpi#cqbh9{N7C'ZC0.#o4mF#D;;^#",
+    "=|-p%2L6u(6.Oz+][SF)=f=p&^8*m$=ZbU%};m.(ZQe3+CF`,'9#,l#%`Nu(+{jB's_No&acX#.Iu+K#)(###2(0##q]3+&%@TS#",
+    "jw]@%S_vE(K4'TF.,2Q#Bep_@}{4v)$*/D'{Y|<#293)%<6m.(BH8a*FZ_7-lkm3+IG+_)M$x](MzK)%U]fk#EJ|A&j&:G)XO@0)",
+    "Rh>'$,]qn%RE*r'm'_u):_e.(Gd;)%S]fk#M54q&12:G)&ch0@@RQ0)y3`'$VW9B&6}^u)xmoD(-P9s'WgV'$7][_)..lF#>Du]#",
+    "C+@y**VRG)sP*r'H$Jx*<yqH*82Sw*m?F1*)gx1*p[@a*ps[_)AC'b*l>J5+y'###5O2##s8/?GPv^>EjhRH*Z-[r'}Ff@%.U}S#",
+    "BR=-'{83_)kp}3+7R8['jo%Q#yUjZ'<rb`*AH6](lGCY&j5x'$KMZm$h>aC'AUdF)u&Pt(X1E@%j,n@%rAZG)Q4)jEOFOo%pU<v)",
+    "++Tq'_fVj#:(KY&DyE2*ZM^-(O]&D'x[8E$[8.u(1qiH*H>CA&<_N'$yA--'XW%2*D>q[(fs2<#46jF#'&v]#j4Oy+VY$v)qg:r'",
+    ">{)B&T3[<#(ui+&0>[4+/sIG)dfUk#A*{*&)i3.(`Dh1*)1Kr'w+E@%&j_'$]w/['$8(a*o?pb+7kz0)tuoW%v;Ek#d+/o%MsWt(",
+    "SY&z+wn@k]HGZm$/X+F(W&zH*JYdA&Dzo'$uLU^(X,dY'KifW&pfD(%)Os25#:4kZmjDo/-a])$+Xe=0[@d&0u/IW#Khc'#(s,k#",
+    "crM?%oV5W&;8&'$|_###vJDkZk:B@/WtX>#Y+1:#k|jF#QJ@P#Y$?PYHW<M#,]A=#/C2Q#rL:M#'3PP#[GE($?^Ud,[(###_.}DI",
+    "FL}^)UCHhY*R4M#S9tKc(Wg&04fmF#zYK^##Z@B'8@]@&}f2A&w-wp&(g2A&VN>o&$DG+''.d)&f4o'%)/o'%'4$(%'4$(%%HaU%",
+    "CmR)&^P]^):/+Y&HT^k#{vkr':2=)$3OY0)5SCY&1F-($n^km$1$tr'1tu.?I*2@/7dH>#*Yt]#Ebq|#xdOH*q$}F)slJr':@ZB&",
+    ">XvR#ae#X&.A:Y'J5/D'sWMk#JGpV%209Z'm1O1*|{e^)hXF](GwmX&[|zU$QfAB&`{3##^dI&#$:4M,sijB'|$q&$fxS.(U{24+",
+    "7NO1*X{00):sjZ'>`8+&VB]S#RkO>$s37o%yFiC'>kOt(<N$v)q&Sw*EQwu)O)Xt(1L4q&I/X>$M61%#|B6'$I'>W%Ii]v)>&E@%",
+    ":'P>$}eY%#2%QU$68(+&oGE^(aK.](2n]^)Fy_b+tm@a*^do2*?[M^([idY&SkzU$UrR<#b,:m$1VTq&zn{G)rO|w*2{pURJ0?o%",
+    "/cGt(fNVD(mXtA&q]^k#:OC)%ue;.(.}-2*GL{*&?N6'$%)diNy[$yL-dz[=VhVN-.3&nG0t&@1Ei:%]d2NI#r_A<$:>GI*VtvE#",
+    "5kSu$pH};#>=4i#l3^V<sf/t(B;JB&&vA=#H'###K|QE#Y.R`*2#7,'F;y&$:yYB&.5vv)Pzh[(iwF,'mz.P#|/]^)qa3)%i>,*#",
+    "zi7*#/w=W%di$>F[>Z[(kceX&s'p'$s3jMCnPM($O(e.(JwaJ#c*oK#-lJ<#ox&o%uqZr'68ou)c4[w*+HJG)+aqC'EC:m$3[V'$",
+    "-v2Y&;.}_)x$fv)H:?D'@mcm$,U}S#B>[Y&F|$^(DH8a*aPY5,KF{`*lCY0)l[%-'K8>W%+[uS#Oi{m$5k6D'U^kG)JVd_)JGj+&",
+    "k&aJ#E%]e#;Mhy+@OGI*cx#F(BlWo%:>l<#>'###l[I-#Kevk#lA?o%l)tr'K,:G)/}+ONd&2:#n-^@%3:)s'QrLv)p_./41s8_#",
+    "QtCS#|ZxV%'i43*%&v^)]rFI#Z4j&#)o6lFx_QL,<(###cT1##pr;L#)*,x^y3T{,JH'H#R*c^Rn1kE#%(###<:1##;nk$/pr1f#",
+    "[(###RwQE#H*yX2l83Q#p#m)%UlE-'U$x](5V@a*3(ed,VJ#_)V<].(PMsR.qE]F(d0Wz+jMKF)J,8C'.Oo?%krJ<#ZKrU$a.;Y&",
+    "&g_]({7(a*gT]3+I_F](797v=jmbFIqYbxA<>,q&y[Rm$ckY%#_KrU$e2@['H{t_)&y*4+_8_J#4db_#`1hH#y'###$@7'#'lw;/",
+    "^Z7G#z'###%H?'#3O;:#@E2%$%R/<]UQ$##}@un1fwK^)[*LS#R-s*&Vo@0)}0:+%G%Sr'v.%k##ImX&ftj`*h7,/4'h&c@Ic6P#",
+    "VY$v)y>wp&Pn^7-(<:)&EFySFg6jP.sR0F#$R/<]UQ$##Rh=I#h/&(#q%XG#[FuK#mhjF#T#j&#'lw;/U0Nb#n'###NOeSYggjgY",
+    "^^>B`<31%#n):m$PJz=$(qRO#T0eLaDQuA%lQI%#kZ/O#yQ/<]IQA&;<Rgo&)8T@&MjR)&O=i+'UHbNbat$##>t_N-8l<W&pwZmR",
+    "]/;Q#Tea&#eja&#/t&@1'=W8Op,k=#f1bN#M:.%]Q^7G#@ubL,WR$J#_o)x*&=at(c`<q&BSq>$,U}S#@jX+&,'%^(DH8a*aPY5,",
+    "KF{`*lCY0)n0(['/CNW%+[uS#/Xkm$SKDq&tWkG)5a1x*5sfQPg(i>$nqAB&Q_vE(I@wu)K$Is(J,8C'0$rn%krJ<#]{t)%}(;Y&",
+    "Ba_](yc%2*{FR/)^>1Z'brxV%33d<#H%3Q#B@bub>*f@%0L6u(.C<K+}9&##e?7'#1w@pHwR9=#tEDq&l&:G)il`ubeU<@%l=UE(",
+    "MFOj:rc@F#I:eS##D]X&YvQ8O:u3Q#[LhQP_&9n$Lumq&kQ6u(iyIx*m>KY&y4.](a15W&[N:G(_lOy+`1_p&'y<@%%Ggu)ITUE(",
+    "+x1B&+5X>$;^*T#p#m)%UlE-'WSz0)3'>2*n)`b+ut%2*<B].(>vH+&wI86+%R$J#Tdp1*u1L.(:Z(+&02LS#mI/>$6mfp&uY?t(",
+    "s&Sw*Ih,v)hNUE(GB/o%`%S<#EA;)%+_rZ'+m80)It1J6NLL-(%q;;:pyk,#^yk$/pr1f#+LP5,u+10)oupV%{oJ<#T#'o%yE^E(",
+    "T>qV<6l2uJUC9<$Yh0H)Mwyt?K|YE#C0-($nxS.(w{SeN4xp_S/ycH*a_1s'4;2m$F1{%#X5bU$XC(+&qe;.(]T<Y%S=7D'Y95k#",
+    "1,TS#|+v(%K{u^)T+[)&wW<(%_NkT$(0y&$FaC)%,]A*&_`nW&ymD-()eF](3XSY&=x^($/)i>$honp&lU<v)>?00):FFW%R+4l#",
+    ":+XC'PnFo&);3l$Y=:m$IRNj#IkP=$h`@=$+*3l$hsrm%G2T@&D7'H#<r4J#?HX>RdN$##vtb-#U:I`#+[A=#k52:#k[4i#ko@U$",
+    "D-t/($F.](k]L^)rco;/K1cM#b^'t(']lA&`%S<#Gq=W%-.e.()>]3+-Lo;/K1cM#kilF)o<HC'4:'o%oq?>$e^FI#{B]K#Mu$VG",
+    "*@zj/3l9P##yar29Ru=0v04}aRs}{c13.(#Rz5i#;2:m$xFMk#qK`i#at|l$D]+A%J*HD&DdLA=)]O'#;d9S$w;QU$Ln[)%9e1T$",
+    "9<+)%9N7,&xfC/'IXsp2Ts0x*-(uF)/Xu^)+{='%3fp[(U$86,[/y</C?Q'#q%GI#oRQ_#UVtG#]:q&0EFd'R:H1I#%ce.F.oKF#",
+    "+K&nMP#ckQXI+hNZRRZTNc/##m?7'#KK#$Ee3t=0Gp(I#l}r=0Kj0wJPn9{Mt8Y_#j28hYcqzqTJwRd,[(###Vg9,I'82##sDG@#",
+    "1aK,#/F2,##7/(#)@/o1%*l<#@E2%$E)UQcxuJ*=B`ED(,mi%$P)bq1;z(w#$tMb++g+Q[>MgcA<=]K#l/zMKit0H#qIp/Ry`>R:",
+    "cS;@&^30%$eTN3+W*###Nb[g84x-+Orv?)#Wgil02eL:#26jF#;mGr#FWM-'&|gb+|y3.(Ic0+&SV=($r37+'Pw+.(.]>'$FyX=$",
+    "cndq'X^*_)lB3Y&QV=($)iG>$E.PC'|tUu)1:LB'Aumk$'WS##W-Eu)e]R$#Bq>V%,-Z/)FzyC'Bc62@QB^-(9JLX&S-q&$5l_T/",
+    "cuCq'svjm%0Y3;#&7`V%gA^:#K-2Q#,$/jE}bF?$c$JB&]5ME(2xMu)UtzB'U`};#H32$#od'#.9sk$#pYwb#3JMp=9XCq'h$V](",
+    "Ed;)%U]fk#p.)s'^;'t(l+o9ZT^0:#/mL@%Yg%J*tJjs((:j=$&U}S#yTC)%T>4d+_4lY';3q&$l<QnCk{*J4U@Zw*Ce2r'nKX>$",
+    "zDhV%|?s/)bUis(PGXC'o*}l$&U}S#HQ2/(TS{/)wFT3+Irx1*):T.(YOr+&tgB<#Avyn%bRBr'#*)>#*m6,'(F.'${P.D'.'ou)",
+    "&imF#%%TL#Wn.D'{r&I*][SF)^cw?%v35k#tLuS#=d$X%rz'['K6+_)1{W[(iwF,'Veb%#IG$##_7Oy+dPr&#5@2)&0%hG4Wp]J+",
+    "#T}q'-FX>$WH:/('&v^)='Wb+oq+.(D/(V$X@yC'N^lF)JNmF#=Ct<C`Grs(-7GD'x[F'$^3LX&|>TA%uRXC'u[Rm$$$LS#48(+&",
+    "RpK.(:Xp1*gT]3+h(90)S&K/(tb=($#':m$C_^p&Gq)G)+_^J+7Go8Zs{8k$G*LF(5qiH*,ISA&sH|<##ZK/)1[2##.{q&#)<bL,",
+    "-oGg,Eig'$[Y:/(COX+'bX+##83,k$Mv6>%iH#;#u4nn0%*l<#F6jF#?@:F#F}Ps([}4E(#v1k.#xb*&myx[(6B^-(1wT(%Y`Q%#",
+    "|I3@&c{`t(:caH*zX2r'W7b=$McQ%#/5-($M'>W%x82`)/2f^)Hf+.(eBt$#^QJ$#d&1:.7hc$#BtJL#2ulF)4yUp&P52m$t.)jE",
+    "iWkm$Ka1B&#H2r'/Aeq'(:j=$$U}S#<OC)%NS|4+PQJY'S@GV%/sB<#Jp0:#:03N#nVp,''pV'$[q)m$=s?C'd#[w*APjP.+tMI#",
+    "$fRY's<w'%Xvc$#:K.D'}Atw*IBg}-Gbzg#)BCl;^@6o&Td)<$XI1V#Ai$d#AV0'#GYpb+;Ik^#Wo{'GnvgZ1`Lq2VC$Yl.?n)s&",
+    "/Idw*RYdA&o]R$#6yMb+bk<R#'6UW&MWCzMEd%:#0G0:#WS1##&l5x)7+*'#vuuh.W9jN#r?tl0h`{:@DS;@&V<ob+Gbzg#dNG/b",
+    "3.@WY8vC0TwwG|N.i{m$KF7t(G%Tq'LG=k#LByG#oE{5Y<dI=#b@$##Vk=Q#yKK##msDR#=@H['Kb(0)KEU-(DNOV%8FH['M6+_)",
+    "Yqk/)cIZT$.cY%#Nzq&#xj1:#p/4q&%[dF)e$bn%&<0&#0>7d7#TX5,/(###5HI/)XZ^W&8#:T$T8Mk#a9RG)oX3]J@C$##[|Rd,",
+    "DKj&#Em&i#lL)<$z:6o&/ei0)fX+)%ngB<#[TXn%`;'t(bfQiPm%kHGD7QlEU^0:#}zT@%D0&u(T(Oz+iWgu)hx|A&zc7>$rLuS#",
+    "On[)%nJ%-'lr80)Q}dd,X6A0)mdpV%q.eF(x`8F#u?n^)wh2/(qO&?$ZE*r's&Sw*f-uF)l*<F(9VF'$Y3LX&EOx1*20nF#M';^#",
+    "KlYL,<KBG)TYdA&,h:<#293)%8vK.(}'Am%1BNp=_adYTWB)=#EF$##8A;##&#}##o2^W&Qig](M0k`*0R9Z'k4n(%2)eF(x`8F#",
+    "T/^^)V({Z'{S*<#e/5p&o,ou)*@[w*?N}q't}.?$/d'['bpe^)enmF#Yhos#XMH+&u`+.(4B`1*m-ed,1d;_)GwmX&`_F'$Cw)m$",
+    "hBfE([O7+'v#+S$/G3@&}GMJ+l#p}-U}s,#Sn.D'DRv-(3qHF#6:n^)yh2/(kyO>$65uq'6PUJ+h]wu)Eq&D'^m/V$1=6](z=m&0",
+    "<SV7,O1dL#rFT3+d@`y+dd3##-aAZ'YC&'$75v:#UVpQ#kF/>$NZrB'LrMu))g0:#XxQE#suIO#bC$@%<@^E({Atw*{PCF)[}4E(",
+    "AiJ:-G1x,':^%2*wBM-(GQ/&$1_E?%9,}q'U@4K+;{*A&Kw@=$A#v(%f&K/(M5{`*-9J/)FOv-(L51#-g#[A&#1rs(#@AB'o.&j#",
+    "q,'&$o?XU%PEu3+:Q.](:biU%P]tS${E#;##ZK/)MdMD(D>FD(/|5?%%WQ%#Crj%#dvs%#pad%#GMQ'#tIH'#vy2Q#<UyU%PY:)&",
+    "')E:#Np0:#Rtm^#vy2Q#e8ZT$}YnW&JUQ`*^l]X&)G8&#h7/'#Ch1##gJ<P-C33##-TS##dxt##?)?D'Zt|F)uQND(pZHn%5Y2<#",
+    "pZ4J#ZoRE#4YqG#A$El;lJ?'#b48S$B=MX%+3Vs2AH?'#Z(`J#PIz`#+t`$/'pFg-6.QB'uhdq'e61M,T{y)1NveEGbG_h.8mS@&",
+    "p,[Y')wqj/9R_J#x%6c+Kpi9./MhhC6Ds0Vscyc?uj:'#|=H;:3XO'#[II_=`{|)D}|SF#c&TE#Tfkt=Rc4R#O|u##Wtp&$'sS.(",
+    "z?S)&<1u;/=VIG#jQ9<$jO$E(j4?>%#{m&O4ILA=}YAG),G%p&o=SA&0HRw*Ug7U%YsMb+z_2L#H'###)=1##7%YG#@O&H#E:|<#",
+    "j'e}-f]m#*7;KA&O#s%#E-:m$K]Gt(#362)l57V%5OA%#p}q+&^<_2*j)$##gJ;q'N}uk$..)%#mo|l$sZJr'HKq+'{oW&$gIpX#",
+    "mgQ*&c*P+'%*l<#,72%$Cu2<]P@$##aLAh9d653)T/S)&f7MR#z&{,$)ZmX&3@}q'1&F?%`+|$#`':m$|62r'bM###GFG1*HMDX&",
+    "khY%#8zEW%Zo@0)>n,v(ys-?%..)%#a?{B&g$fv)u&$##9&qHID'W8YHtDB'jAYB'?_yH*W)Wo&4YNo&}G}##|GF](rXEW&wmD-(",
+    "F?zU%q>MW&BDQ`*YW[$#>{oo&][gb+OP&:#Jv:%$WLad,UJhP#N,u.??saR/*)cj/.TmF#K])F#d}tF)b7zn%x35k#O<eS#fs)Z&",
+    "C32`)UOT##K$$##{J#_)X;6W%H#C<$z0V?%ItS##>4/&$p]N,'%51>#i-tG)*D)n$/-l%#.Q8CI`6po&}9j=$$U}S#})FW%{;m.(",
+    "]F1HG&(FtH#e-K+cFJB&o/VI#z0`]';2f(%vYQ%#GI$##5L$##Wyl)%rN*/(rE0a*Y_`1*2?c*&i><l$7o:A&SePs(Xcx>%RTI%#",
+    "w7&##]4&##XoT@%ZQyC'iWG^)3FGV%WhRGG(O}d+3z|3+7$[`)x.`u(;,0V$tfuq&x^bH)BhpI*|'wJ+_,Ou(kvZ`)DSq>$gNlY&",
+    ".qZ`)toXa*)2PI#KkfE(IlUk#h>5-'jDh1*wKb0)V<AU$uL)B&s3r(1C0Hs(#O$J#f,Jw*{`QL,v,Jw*FY'36@q(J6HDK3+OxRd,",
+    "HDK3+/nbXO:Z>R:0vdQLgo%:#H?:%$?_0##Ori&#t=6%$%)hYTN@$##s.ssU.,2Q#eQUFbI3J/),/.](*%|},<99s'nFgu)w,km%",
+    "B|DR#q+w'%_dsY'@G-c+.h&,'Bd<(%HFVj#wKyC'HV{/)*>?V%.8u;#swvp&_dDv)ZBdw*xmoD('s|A&[*p'%8vK.(ZxQ`*3*wW&",
+    "9%];#hH%?%rvlq'rL?I*zT-p&;j'>$d:0+&Q=j0)=O-p&39];#p/|/(7A;_)3LJM#GPO+'44;Y&N4-k#J55p&DXAm%`omk$3rtl$",
+    "7mV'$z(<X&ex`X#9}sa#z*Z&#pvS)&1,^h.Kh[P.2cm@S]W[vaCJ4i#$fho%smVu(2Fvv)e^)x*DfXH*rdZG)QW4q&njZm$S<eS#",
+    "Y]tY&Ga^^(di$3*vV0a*x-c`*_fC_)e>0['],e)%PM]e#=LN1*wI3_)@.{Z'@vH+&q7LS#P?Rm$y2,q&{E^E(uilF)yUSF)hyGt(",
+    "3K)s'lR?o%#{R<#b}HU$QU5-'5og](-l-2*<C(J#pEXt(K@X>$#ImX&[#[m$BzyC'mm:<#6i5W%<JN](wKe3++M+_)+}mX&++h'$",
+    "d[<@%+8UE(a<&,'>9JT$6>Mk#y_Ot(:yYY#q#YH#klb*&J'Z/)dkQZ'OQ-($Ae4W&81[)&s)ER#Pm%j#sMNo&k((0)hC>W%vmvk#",
+    "hWRr'Qu*b69C<k$3uT:#1)VQ#W'$;#]vDR#8PiU%cX+##Xu)B&vq-K#ztj*&5FJY'EP{%#$iH=$R=>o&Meaf-EW>>%1SIi8lw]#9",
+    "QA$##]$VV8PmV>%?5f+:Obr-;'o+k$:S&C:[MD-(hc2S$?(z&#9o1##C-PP#x9rF#w@_A#98J-#p|&##_^1M#(nq5,3BoI#X.'I*",
+    "H}sG).EOD'$scm$eDmS#*ZlY&L75^(g?V2*wrQ`*lV0a*|D}_)^hX['7E})%xmvk#5npo%|*<F(WFOI*G/>jZAv1:#KxL@%WJ9s'",
+    "U^kG)MV,v)-xMu)46=E(u(gp&Rw?>$y#LS#<jX+&e]2/(e@b0)<Xp1*>qT^)G_F](l[%-''X;)%^FHO#'E-(-Y]t#+O1dL#+cvk#",
+    "d(PC'KTVD(giPn%R&:>9&%::[{DSl$5WzB'AC$##s1;Y'`4o'%v?H)GB4YvK|6TaL;g>[(%B$:#MXJ+'tw7`#:c^E(8dMk#X6--'",
+    "Z#n^)l*h](lZYU$M:Dq&C:OBH>J9:#xyJA&rAYB'6Wx>%([W&$ikV,'}=BY'fz&V%`8UoFZy?wKgL0##@3$##h@&##vB&##36$##",
+    "u=&##ZWJ$##x?P#fJ1=#54[5,QQ/##+ZmX&pMz0)jl]X&KV?&$)/Cl$Mggo&OJ9m%0)&j#L?>'%9Hz0)nUh1*eB4X&:i?>$k+IH)",
+    "FJwp&y^(=$$N&##:j[o84EHH#CqZF)6P7o%Jzo'$VEYZ'Jt-($77F?%h/&'$7{]-(FyA*&@OB$#K+;$#MID(%'1EW&oPXU%s)ER#",
+    "PA(=$Ri;@&Fsr/)js@+&5LUk#bSMp&bvNo&aR@n%R<r=$7--p&0O_A#rdOa#KEoy4/?)<$:c:{7WlYL,n,QHc3F$##<Qkw*#]lA&",
+    "5FjU$3FK_)5t4tJ2F$##.1Fo&x4Z<$%WS##[1Jw*_+}##@A<(%DRW[(4j*w)Zt^k#R77&$s+w'%j6u(1lsF[(QVnc#AXbu)d/;u#",
+    "X;tQEop###|p;S#0xb*&oyx[(ZkT^)C`QZ''S+)%f7jF#zR:<#.n2%$p^kl0^pfT0@M`A#?>gn#T$ME(Ds9m%Y<###Q}/U%jkPU%",
+    "C%ZG)dZ1<$##S5*vXB/(6biU%Fjch8HfhmFV.9@0t9qG#gsI`*||s%#?|ul0?dJ<#|IT/)AVt]#mOzs(NCSA&NLMk#L.#)%4`;.(",
+    "2B`1*dhs/)bqmX&A5DS#[q)m$%MBr'xkLoGD/;i#pZ1B&#W_D(XN;l$@zo'$}m*Y&qHk/)la4(%/yhBG>u@&Qcqb&#%qoY:F)0'%",
+    "xwpq:|#dD3dC$##MhL?8xc>g-M,F+#0NLlYPj3X&dCF1*=81EJ:T|%#^+R6+'tLJ#G(Eu)`WUL,KU><]'$2m%UE8&#<q###1@&##",
+    "hu;F#A;tQEBy###u+0h#h[A<$.(386(c,:#?sa0@E5Im%UQ/##7^$##/.rN+zT1g+tlUkQZc$##eF0.#&:kM#WC8&#YN7##yI1Z'",
+    "GP%-'7+(['UnvW&54=W&shtS$&bC;#Vpzm%TgmS#EvbZ'KOYU$G{.o%#JdF)TvOt(R*cs'D,{m%<R)-#;#C2Lyt6%$?//##$:kM#",
+    "WC8&#B=n5,-mJ%#nwK,#W`:sEBy###aib%#dU*vb7(4i#$rYW16O#;#JRej/M>mK#PXXC'Vynk#wn5W%sM{/)tm|q'U95k#9SI*&",
+    "'?f-(kb>'$JkC^)E1^R#ji&V%34=W&Rs)T$&bC;#40h>%TgmS#EvbZ'h0h'$E{.o%=pas(X%po&DEj=$UjE?%d*at?|%rR/';JY'",
+    "jcfW&UpI*&MP%-'9y+X&M'X+'A$>o&RfYm%R;h>%2ruk$2Bs<$oaek$o5h>%L99m%oNtF)'H/o%A]zU$OWg](f:1>#>KBG)$Z<q&",
+    "Z#$l#}pd)%$<m.(28#*S<`7##8O$###J(kNk_$yL-dz[=VhVN-.3&nG0t&@1Ei:%]d2NI#r_A<$:>GI*VtvE#5kSu$Ge(U$-_qh#",
+    "Tl.'%=<[-1Yc{,3DHE'%K;T{,Y.0##0dJ'#=w1f#%}XF#ao6}N_u<i#}-7o%T=5rD>F`c@Hih[(vfbydd2@@1pW$##BKl>#s<4i#",
+    "xC8##&#BH#|Kz[/;1<<]rA|kF<WE>%5_wb#uZis(&rNK@?l[P.z2b=$Q[pP#UH)<$LGK:,]E:%#'/(G2W3hIADHE'%K;T{,Y.0##",
+    "0dJ'#=w1f#%}XF#ao6}N_u<i#}-7o%T=5rD>F`c@Hih[(d*eydWm>>%z}N>%|}N>%;HLk$';4k$(W`i#wc(%$vpe(%j=)*&EhB)&",
+    ",5HU%NEXU%ikU'%$N<-(b(=^(A@v@%_`#;#FT5%$xC8##&#BH#|Kz[/;1<<]rA|kF<WE>%5_wb#uZis(&rNK@?l[P.z2b=$bU}K#",
+    "%-^h.Mh[P.Cnth#?;k&#OAh2ATPM'%K;T{,Y.0##0dJ'#=w1f#%}XF#ao6}N_u<i#}-7o%T=5rD>F`c@Hih[(dE}8DyF)B&>;ME(",
+    "s']q'Syoj#%K@+&Q}H0)E4U-(PBx,'h^et#oPXU%qi$R#2auk$Pi;@&Cyrm%%h;;#'94(%Ssv*2^JG+'S(###AD/##8dJ'#Yw1f#",
+    "[*###4)1##r]bI##Ug;OqYbxA)(###4HiO#CK@&#@n{eKq'(:#-.^J#d*oK#-lJ<#ox&o%uqZr'68ou)c4[w*+HJG)+aqC'EC:m$",
+    "3[V'$-v2Y&;.}_)x$fv)H:?D'@mcm$,U}S#B>[Y&F|$^(DH8a*aPY5,KF{`*lCY0)l[%-'K8>W%+[uS#Oi{m$5k6D'U^kG)JVd_)",
+    "JGj+&'F(-3a}2A&m-[<#eml##'`u##/XV'$%lnW&,+^:#HM*j.`n.t(n4Cl$[8jR/8DB)&zQ/<]YY7##b@dM#CU$<Ww_QL,,(###",
+    "gD2##'p.(R6@Bb6Y?K>0Ecz'#$1liN>.`g-pr1f#9*###R$2##5DFL#AF2yVqYbxAG(###T}HF#W_*S$/Pb'#b(`[0DSGI#[4j&#",
+    ")o6lFx_QL,<(###cT1##pr;L#)*,x^y3T{,Fo)hDePnu)=o'Z1Pk###=r/C0%cAjN01`g-pr1f#9*###R$2##5DFL#AF2yVqYbxA",
+    "G(###XwBL#%-^h.Kh[P.fyth#z*Z&#|UNu)e{%</pr1f#Q:.%]/mg%e^As'#Ygil0$eL:#_M:%$%R/<]UQ$##]&'6,W_*S$/Pb'#",
+    "b(`[0D'IW#WQ$##dK?'#;WE>%Unut#`I9%#&M[#,BV*S$7KQ'#&<Jo#WQ$##dK?'#d;?%$z6;##=;$##(`fyd`0ej-QB(>#]M3Q#",
+    "fU}K#-d.rIBTQb+sX`1*T|;.(uyuX&41AU$&`nk#F`ho%kRAs'.0fv)c^)x*m7/##tr_L,`b?a#C|P`*VK.](X$vX&:GQU$y0%)#",
+    "Uo5,#5B+,#f{'*#z[(U$QuZ/(SC&](K2`]?HtDW&pwZmR]/;Q#Tea&#eja&#/t&@1'=W8Op,k=#f1bN#M:.%]j'RN#OZ$R#.}q%$",
+    "m'r%$k'r%$T:#;#iJTk$*P)%#txkY'Go&V%'2MR#;exi##?{<$z>{<$'nd##^e%](#Usw*,_@n%c4xsUqdixb%|1:#Jvxo%kRAs'",
+    ".0fv)*(wJ+(lXH*jMJG)nQ4q&jokm$[n:T#p#m)%UlE-'WSz0)3'>2*n)`b+ut%2*<B].(>vH+&wI86+%R$J#Tdp1*u1L.(:Z(+&",
+    "02LS#mI/>$6mfp&uY?t(s&Sw*Ih,v)hNUE(GB/o%`%S<#EA;)%+_rZ'+m80)pFTeY6@Bb6Y?K>0Ecz'#6$WH#P}jL,WR$J#_o)x*",
+    "&=at(c`<q&BSq>$,U}S#@jX+&,'%^(DH8a*aPY5,KF{`*lCY0)n0(['/CNW%+[uS#/Xkm$SKDq&tWkG)5a1x*5sfQPg(i>$nqAB&",
+    "Q_vE(I@wu)K$Is(J,8C'0$rn%krJ<#]{t)%}(;Y&Ba_](yc%2*{FR/)^>1Z'brxV%fNjU$h^qh#=e]D11o+k$__LzMi15i#NLhQP",
+    "_&9n$Lumq&kQ6u(./Zx*{gUJ+EQwu)1Ftr'j#=@%KFt<#pSzU$r;SY&UT*/(t]K_)3k}3+9#R`*y0A0)ZSx,'>wS)%8B_c#A|P`*",
+    "V{00):sjZ'R&1U$_zZ<#ox&o%sZJr'88ou)F:[w*Ii7t(h6op&EC:m$Q<eS#'r-W%-)T.(j/{`*{R*hDc|kF)=o'Z1Pk###;B-p/",
+    "-,ZM#P}jL,WR$J#_o)x*&=at(c`<q&BSq>$,U}S#@jX+&,'%^(DH8a*aPY5,KF{`*lCY0)n0(['/CNW%+[uS#/Xkm$SKDq&tWkG)",
+    "5a1x*5sfQPg(i>$nqAB&Q_vE(I@wu)K$Is(J,8C'0$rn%krJ<#]{t)%}(;Y&Ba_](yc%2*{FR/)^>1Z'brxV%'l2e+^_qh#Lwq%$",
+    "0QtS$k@dS$eh[##i{b<$kc;@&6-`[(KeaU%Gk|S$18v:#?{-j#=`hi#=`hi#fuu(%xr1%#ux:r'}WL6N<I6%$NLhQP_&9n$Lumq&",
+    "kQ6u(./Zx*{gUJ+EQwu)1Ftr'j#=@%KFt<#pSzU$r;SY&UT*/(t]K_)3k}3+9#R`*y0A0)ZSx,'>wS)%8B_c#A|P`*V{00):sjZ'",
+    "R&1U$_zZ<#ox&o%sZJr'88ou)F:[w*Ii7t(h6op&EC:m$Q<eS#'r-W%-)T.(j/{`*W^eyd^[b;-'/,)$K^qh#?;k&#OnO1*n;:)&",
+    "=,5,:2Ic1)dU}W9Au$n8b*_w)VY9A9q1xsUw:?yb%|1:#Jvxo%kRAs'.0fv)*(wJ+ZuEu)^x$E(9U}'/v.lt&#3*m$%{R<#lSzU$",
+    "r;SY&UT*/(t]K_)3k}3+1=O1*m/y[(Fhv>/'+T0'RU3)%0gmq&%R$J#@)+4+e|gI#gw.o%`%S<#EA;)%+_rZ'+m80)r-DI5IUpy+",
+    "SjZG)#W)M#TU3)%_zZ<#ox&o%sZJr'88ou)k&aJ#KuEJ#w?CF)'{.I*O?M@%9Y2<#[Z0N#M6)#[yjd)%_rzZ'{c%2*{FR/)`*O,'",
+    ";z3S#;tIM#M6)#[qY?>$:X)B&:@^E(8$2G)u|BL#l4as0#|`'#Y'+<$k&aJ#KuEJ#w?CF)'{.I*O?M@%9Y2<#[Z0N#M6)#[yjd)%",
+    "_rzZ'{c%2*{FR/)`*O,';z3S#;tIM#M6)#[qY?>$:X)B&:@^E(8$2G)sBjF#W_*S$/Pb'#b(`[0q7aJ#KuEJ#w?CF)'{.I*O?M@%",
+    "9Y2<#[Z0N#M6)#[yjd)%_rzZ'{c%2*{FR/)`*O,';z3S#;tIM#M6)#[qY?>$:X)B&:@^E(8$2G)VRZ^#UH)<$LGK:,]E:%#'/(G2",
+    "r6OV<@Mhy+3qZF)vmoD(pb)s'CX'>$fFA%#rH?'#/S4Q#@#;Y&}$Q0)8mQ`*=t3.(?Hv(%^{r%#jH?'#[;3:#TjD@%urfp&X0=E(",
+    "0=Q%$G_qh#z*Z&#|U{0@%-^h.Mh[P.w6GI#[2LK#Ww%*HcN$##[F{E#Ej`'#W)],>zi`'#7abydb^=m0S^$##&Ql>#F%3Q#a.n'R",
+    ">*f@%0L6u(.C<K+$:&##PO$##dK?'#=$$,#t2n@%3SvE(dow=FI[4i#b#AH)?ypj:x9rF#10-($72j0)gT@tJ>@a#M;HxJ+:0bn%",
+    "Hb:<#H/.'$HcU7-/,b=$zeZ$#OID(%l:JY'u;l)&PnuX&s|V,'asD-(dLUW&QY9*&ldqU%AQ2)&_14X&,F.'$yL)B&_afJ+OEj}-",
+    "j0S]#QC>2*5(F-'5]=($bW7>$n^+F(SfVD(NGXC'_xek$PR)<$vMLk$`t}k$'*3l$z#Xt(P-/?GXly]=*#eF)#[Ek#l&NW%3tw](",
+    "=*86,Gz$##=}]@%/|9G)EPQB'6o8=$$sN'%;4=^([$86,t)^^)HMDX&cavR#i{C[#Z6,(%L&3S$-J3##44QB'f8D@&Kc_j#MoQs'",
+    ",?)Z'7.7'$|C]X&?L#.(rJ?[(cgJ<#],;l$:/]@&,7IB'pVCl$tyT|Nrv?)#Wgil02eL:#@6jF#<mGr#FWM-'&|gb+|y3.(Ic0+&",
+    "SV=($r37+'Pw+.(.]>'$FyX=$cndq'X^*_)lB3Y&QV=($)iG>$E.PC'|tUu)1:LB'Aumk$'WS##W-Eu)e]R$#Bq>V%,-Z/)FzyC'",
+    "Bc62@QB^-(9JLX&S-q&$5l_T/cuCq'svjm%0Y3;#&7`V%>^dS$h[8##`.$q/=ZWd7<5hH#QE{j/z@5($g_d_)F'U^)'kbZ'l4m)%",
+    "lhV(#C+`1*.k`V%]3=k#$U2A&0f,)$joV](/*])%#nvk#dD|A&`g$E(YtZG@diQm%^V+;#Q9gQ###Gj#yIvR#Fo(Z'L$)H)Z1E@%",
+    "dHt1)SSy+'v|T(%Q.|$#YbNu)8;L@&RMs<$F<fR#LATX&0VkM#7F)<$2kBk-,tbS-BV*S$[mb'#ks0?GXly]=*#eF)#[Ek#l&NW%",
+    "3tw](=*86,Gz$##=}]@%/|9G)EPQB'6o8=$$sN'%;4=^([$86,t)^^)HMDX&cavR#i{C[#Z6,(%L&3S$-J3##44QB'f8D@&Kc_j#",
+    "MoQs',?)Z'7.7'$|C]X&?L#.(rJ?[(cgJ<#],;l$:/]@&,7IB'pVCl$poU|NWm>>%zd]k$|}N>%v7<k$);4k$Hhpi#uc(%$U`T(%",
+    "l=)*&EhB)&,5HU%NEXU%ikU'%$N<-(%9M^(A@v@%_`#;#G6jF#=mGr#FWM-'&|gb+|y3.(Ic0+&SV=($r37+'Pw+.(.]>'$FyX=$",
+    "cndq'X^*_)lB3Y&QV=($)iG>$E.PC'|tUu)1:LB'Aumk$'WS##W-Eu)e]R$#Bq>V%,-Z/)FzyC'Bc62@QB^-(9JLX&S-q&$5l_T/",
+    "cuCq'svjm%0Y3;#&7`V%<.b%$%Vpa#?;k&#O)Cu41,^h.Mh[P.yp0?GJoy]=*#eF)#[Ek#l&NW%3tw](=*86,Gz$##=}]@%/|9G)",
+    "EPQB'6o8=$$sN'%;4=^([$86,t)^^)HMDX&cavR#i{C[#Z6,(%L&3S$-J3##44QB'f8D@&Kc_j#MoQs',?)Z'7.7'$|C]X&?L#.(",
+    "rJ?[(cgJ<#],;l$:/]@&,7IB'pVCl$fw=<]xF)B&>;ME(s']q'UMr=$dP@+&Q}H0)E4U-(PBx,'Yw1f#oPXU%qi$R#2auk$Pi;@&",
+    "Cyrm%%h;;#'94(%-|uFV:*6i#b_x6Cb@Uu)?:@C'pgy>$?&v(%xR.,'h=?t(u?'o%s-[<#TIC)%8KYZ'y8>J**-io%an;S#*bQ*&",
+    "F1xb+%N6](-BCY&pP=($p37+'o,<.(.]>'$g.j=$andq'Z^*_)nB3Y&SV=($tbpo%h#K/(tb=($#':m$A_^p&h&:G))_^J+Y}C/U",
+    "DYk$/HOFD(6Wx>%o_3;#c<`V%Nnx[(Vl`[(9JLX&QXnR#Oset#=Z1e,@p--'(tO>${_Ot(sT,VG>_1Q#[i:F#)Wwu)jU9s'pE6'$",
+    "zW>,''e3m#kP*r's?'o%LxJ<#Boi+&_&L.(V's`*gT]3+Gs(0)3q:/(UQ-($[q)m$%e^p&#1rs(Lde-(FzL(%B)a>$RZrB'qzZ+S",
+    "L7Uq'*{ll$N62$#D;A/)vut##^6.,'*,1U$N>;##^mB%#{P%k#-nrm%,zmF#>Ct<C`Grs(-7GD'x[F'$^3LX&|>TA%uRXC'u[Rm$",
+    "$$LS#48(+&RpK.(:Xp1*gT]3+h(90)S&K/(tb=($#':m$C_^p&Gq)G)+_^J+7Go8Zs{8k$G*LF(5qiH*,ISA&Je'V$;5Oa#*k,S$",
+    "Kxmb47AhIAGin7-`Gju)|X2r't;|m$`6+)%xR.,'f=?t(s?'o%8>l<#0e0U$4GTX&w83_)8AT3+Irx1*+:T.(;?b+&;xR<#bV,@%",
+    "'dRr')Fwu)KB*<$LdGvK@)YC&`bpI*1qgD(0}?>$u->+Ob^=m0b^$##8+9@#%E3i#?^G0$Vt5W%q_|4+}w`[(Q@GV%Ot{m%aPnE(",
+    "$X)x*w&Qs(Y`=p&=Ww?%#{R<#lSzU$31CY&Ct43*Umh1*i/y[(JRTX&N+AU$q({%#V2JM#=Z1e,@p--'H)a>$}3RG)&u|k]al8##",
+    ":]gT0`((J)dbBo1Mp%:#S]4%$?^G0$Vt5W%q_|4+}w`[(Q@GV%Ot{m%aPnE($X)x*w&Qs(Y`=p&=Ww?%#{R<#lSzU$31CY&Ct43*",
+    "Umh1*i/y[(JRTX&N+AU$q({%#V2JM#=Z1e,@p--'H)a>$}3RG)TAj|N}f8##=;$##}n-*P^[b;-QB(>#_M:%$-,}>GrK$##:VdN8",
+    "je:|4?v`'#IO+<$LnHW#WQ$##K:/'#O5?S$|Z8##b^&D0=ZWd7>q745xN?'#jarh.+Ac^#?L]QPb|kF)fgl=#5((J)f6EB2Mp%:#",
+    "uUB%$-,}>GrK$##*VhV<1,^h.Mh[P.'Wpa#?;k&#5>%&F.,2Q#.D3i#Doi+&F5b0)({[d,W.Qa*v]H['9CKT#I;Oo%VX*`)ZI##+",
+    "Q(54)T>s*&<2a'#)g1B&`)Fu)VK)s'Q.it(-2:G)b5gu)S,Sw*P+-E(PCSA&oq?>$n@paAN0i[(6_--'qO&?$6f'C'k@PH*^Grs(",
+    "G]Dq&%#@V$h-1Z'3&5CI.,2Q#6`1##xj1:#5qP=$nGu@&x2HH*JYdA&&<0&#V/''#5k1##KkEh-3++##wKK##c(}##2vJ/(Of-2*",
+    "-eG[(a]1*&Dl+S#aR,J#poU|NWm>>%zd]k$|}N>%v7<k$);4k$Hhpi#uc(%$U`T(%l=)*&EhB)&,5HU%NEXU%ikU'%$N<-(%9M^(",
+    "A@v@%_`#;##E3i#&$/jE<A&?$]i9B&o%.J*iqZL,fyGt(A(ul$|zR<#lSzU$O+CY&ncg](-l-2*|>c`*TJc*&m{0U$yTJM#v$Vb+",
+    "Nav-((5(V$F6As'o,ou)Hj^J+`_2r'7sy>$zpe(%|V3.(Y;pxL$jDd7I/;>0r{6)#B>'JG6:QlEU^0:#}zT@%D0&u(T(Oz+iWgu)",
+    "hx|A&zc7>$rLuS#On[)%nJ%-'lr80)Q}dd,X6A0)mdpV%q.eF(x`8F#u?n^)wh2/(qO&?$ZE*r's&Sw*f-uF)l*<F(9VF'$Y3LX&",
+    "EOx1*rURa#KEoy4/?)<$k8x8D]C3i#&$/jE<A&?$]i9B&o%.J*iqZL,fyGt(A(ul$|zR<#lSzU$O+CY&ncg](-l-2*|>c`*TJc*&",
+    "m{0U$yTJM#v$Vb+Nav-((5(V$F6As'o,ou)Hj^J+`_2r'7sy>$zpe(%|V3.(nf|k]al8##<1j(1`((J)dbBo11v%:#Y6jF#ek:^#",
+    "GhTJ+6a/t(}^As'Bk1=#edX+&a&L.(TRp1*gT]3+Gs(0));`,''X;)%=>Ll#W{FD'dQ7t(#4w9ZT^0:#lBJm$E,;L+WPjs(g?j=$",
+    "aDmS#})FW%szA5+wsZY'Q@GV%^Z}d+O5Oa#HGoQ#oVtS$0QtS$&7_Q#i{b<$mIIm%4-`[(-Dt)&f{1T$OH+;#zjxi#^pxi#[pxi#",
+    "C5cT$^x1%#Vh*r'(Gv8D0[4%$&$/jE<A&?$]i9B&o%.J*iqZL,fyGt(A(ul$|zR<#lSzU$O+CY&ncg](-l-2*|>c`*TJc*&m{0U$",
+    "yTJM#v$Vb+Nav-((5(V$F6As'o,ou)Hj^J+`_2r'7sy>$zpe(%|V3.(A3j|N}f8##=;$##}n-*P`0ej-QB(>#>>3i#Uq[O#?;k&#",
+    "tzX+'xKP5,Y(###e_VJ1?;k&#%.lxA|xeJ+'c8F#VTou)TrJr'*-io%H4]S#wm*Y&cLQ&#|?4_)}JY5,Irx1*f)D.(ExxV%'@TS#",
+    "'iG>$luT3*l'G*0lT1x*&t)jEu%i>$|^TF#lPi>$=&v(%|V3.(Gf*O83[GH*E5hvFHbpI*S|gD(g?j=$J`JGGm/;O7^7D6No4.'$",
+    "a|>V%_xT-(}bs/)`pF'$^J&H#A.zyX<I@&#o=$##9[D:#Oed##^t`C'&v`t(oMKF)O.ho&5=b=$/nb%#jNtzM$jDd7I/;>0r{6)#",
+    "$WBGGm/;O7^7D6No4.'$a|>V%_xT-(}bs/)`pF'$^J&H#A.zyX<I@&#o=$##9[D:#Oed##^t`C'&v`t(oMKF)O.ho&5=b=$/nb%#",
+    ")i}X=`^*S$zxb'#tS9e46@mF#EM4FGWZ5I#pRYB'G0#l$h2m;#nTE-'7Xr5,GQh9.%J|L#|.<q'NR%Q#[j2S$rq/U%=(qt(RF2m$",
+    "Zn;S#.6TX&N=k/)D{R%Q>*AN#7F)<$R{Rk-cV:%#-c/x3r6OV<pLhy+1a7##o8Ps(-Ne@&'<>j#-0YU$UV[_)3t4tJ2F$##LubL,",
+    "A@b&#f,(%$2<-'%[O7+'>4gp&NxJ<#iS{T$009Z'4rb`*7n5%$%Vpa#?;k&#O)Cu41,^h.Mh[P.RNTE#Ufkt=Rc4R#O|u##Wtp&$",
+    "'sS.(z?S)&<1u;/=VIG#jQ9<$jO$E(j4?>%#{m&O4ILA=}YAG),G%p&o=SA&2hiP9`^*S$[hQ'#tS9e4enmF#^rNIbrK$##cmS;#",
+    "(e4W&Qig](M0k`*0R9Z'k4n(%L,LS#BcF?$c$JB&]5ME(2xMu)UtzB'7Om;#^(}##}=)Z.^TJM#v$Vb+mq+.(<XQU$cG[l$,:*r'",
+    "uUUJ+'(uF)hU9s'^;YU$K76](`1Bh9/1b`*7rU$#6yMb+hB+;#xtj*&nb[_)GOGuF30l?1DO4:#5b>>%|r$E(E|?l/[)n;/)Xf^#",
+    "V+-E(.<XC',{ll$v}Y#P`0ej-'/,)$[g8##|@$##c_-:.2l:S$=w1f#Y>yxRhLa?QIGP5,t>k7-Fb:k$Shoj#zShi#F%U@%g84M#",
+    "5,xsUqdixb%|1:#Jvxo%kRAs'.0fv)*(wJ+(lXH*jMJG)nQ4q&jokm$[n:T#p#m)%UlE-'WSz0)3'>2*n)`b+ut%2*<B].(>vH+&",
+    "wI86+%R$J#Tdp1*u1L.(:Z(+&02LS#mI/>$6mfp&uY?t(s&Sw*Ih,v)hNUE(GB/o%`%S<#EA;)%+_rZ'+m80)Q7/7CQW/G#'IS-H",
+    "X-OmF}E2:#Y9Em^=9c`*<AQ0)>q8+&uM]S#$gsm$L@ZB&ag#F(N?].()r%B2'IS-H][j?1zKH['r-I0)GEW1*Bk8a*eT@['>3p'$",
+    ">uT@%D+qt(_0Xy+'],v)OpvE([GWD'f2)G#j>JE2I@E-($`fE(EVlA&MpZm$['x'$^]tY&%%P1)bQd4+'LO{H0USfX2oiI*{U7o%",
+    "B4]S#_0m.(mM{/)uFT3+hgh1*d)D.(t.Q+&Y]fk#Q4)s'%C0a*=9@'#i}Nz+{I_u);PSF)M_6z+xx''#>NRY'2`:)&Ai:F#f-uF)",
+    "dfqC'W;YU$UdV](K5{`*]z%2*{h2/(eyO>$T_wD(<Wu|CB:2Q#2K_*=80}F)]I,q&<T|<#TIC)%2vBF)fk%`5*/<o_7yDX%#:=^(",
+    "z`Ec+rTZ/)*=4X&&VfR#uSho%eTsG)*BA0)L$^(%}`wD0xwtl$n2m;#Op2Y&/*{`*$^b0)F48V$-XL)%f]3.(MuW[(i_`V%c9q>$",
+    "wH?t(P}o`5?hTJ+M0C@&KBr=$A4k<$WnI<$Si9<$$Y6>%l=i+'EvcY'ebA*&F'y]>kB7'#wM8k$EDEk#2Y3;#:xM?%0f%E'sr&U.",
+    "nPmvH.L}:Z:_2S$#[7+'X;cG)Jp[l$.WR$#@R<(%Vo3@&5i>j:2cCDarK$##6Upy+hx|A&W;YU$S+_2*1D2EJqK$##,eQL,rUf(<",
+    "}tdP.dsZF)Iv5?%%WQ%#n7*,#1XEu)M(Nu){pkL,$j)x*qAu^)'7v^)'KW1*?qT^)3'=-((}d;#obpi#pEhQ#|`,R#Cs9^#^cWY1",
+    "vkEI#%dQm%xP+;#j1Jw*P,m.?=)Y`*My#t#4T%E'8vxI**lZL,G$Ht(CWw?%zzR<#KCjU$v:H['7Cj0)tp}3+-W/##-RQ&#Z@$:#",
+    "[(Mv)'8|;[V>W3+<C(a*oet$#q4Bm$:@^E(T]aH*Qy,v)+Czn%YVzU$lCAZ'bjyX2TjGw4QYR$#83Fj#&PP5,WOwQ#|0*$#M'###",
+    "aD%##i0Fo&z4Z<$vT#S#+Ohj#]k;S#,u(Z'cIUSQwyPF#+&rR/M9jF#u#rH*TrJr'4:'o%RLMk#Wvd&#?E`S#R-s*&8vK.(4n]^)",
+    "kXb5,=jo2*v2V-'%I#K+cU#F(i(js(&_^J+`_2r'9L1n$l12Q#/2NW%INQZ'%fT^)iF9Z'w|S)%6C:^#x{P`*HJf-(,gZT$02?t(",
+    "c|&*H6B^-(S@GV%'F.XRPXLF#L5&J#O[?>$@d_'$T-s*&mIv-($%k`*tE-^(Ue_W%I%];#)Z@=$-T%?%j0YB'lefqTcsDR#06SS$",
+    "R^?+'>6vK*OYe@&'<>j#|%|$#387+'KlE'%qA,(%P]gj#FLPn%eTrB'PK_D(5mdl$C61%#C_3y63+tQ.1&4k$(,c<$cAoQ#*OE'%",
+    "6R='%YNlS$nH_j#)5Xy#JpwD(0NdA&LLMk#N.#)%209Z'L8Z/)Waqs([wXn%f/&'$?}0Z'+4ZZ>)$#9-#Kz`*1SCY&5LUk#nBfE(",
+    "r8_u)]0:B&F3QU$]DN](z4AP#'$sm%'h;;#)94(%f6EW&u;l)&TH7&$4G(=$:3Or23K1B&K`&D'M/tr'j$dr''_Br',7?b*q(81)",
+    "&Ih,'u#+Y&<^c]?Iw)LcVVtY&?B_2*OIZ/)JLy&$@M]q&izTv)aGrs(7X5-'ML5Q#}E1*&84=W&`4o'%nX;;#p38n%G2T@&k[Tk$",
+    "RIWx4KuV](l+W'$j4Dq&I*gu)8c^E(:dMk#yF=-'H#QK67RL(%]`nW&@hB)&^awQ#K?Sl$MMu@&lD9m%{f$R#{-YN#OV=K#xPlw*",
+    "EoRr'13BB&l,RB&d3Hg,A<BZ&o/_-'2l,3*F[j5,=BZ*&MAEk#3k6D'EUdF)H4t$#]&NQ#PxjL,u:v:#'}e:#f@cT$7y+X&`t}k$",
+    "MMu@&[N/##[3-|#?%tW07Ij_#D1d_)*d}.(kpUp&XbRm$x-BCIqz5j#R;9Z'o3c*&{ut##vut###lDJ#s_/U%maU2*.l+.(oz%W%",
+    "N^1M#=u<57%qXN+)&Cr'-5tr'j</o%rn`o%fy<X&uJ$.'LP'1)0eHa*Hic/);y(U$+AOo%n=UE(#jh>%kk=Q#]QK##(Xai#fxt##",
+    "Gli%$tXI*&vMk<$I#(n%3;OTFHGP5,%j4W&2{Z)&2J2$#Med##Chd##5%3)&{c$##0a$##@[P&#Ob;k$S98n%Mvt&07Ij_#D1d_)",
+    "*d}.(kpUp&XbRm$x-BCIqz5j#R;9Z'o3c*&{ut##vut###lDJ#s_/U%maU2*.l+.(oz%W%4$RM#5VUp=bo,c#:1[)&y?UR#V1]S#",
+    "$3ZT$H/IZ'mb]^)3<-'%Ox:S$#J1<$)s&i#nP.>%Si9<$z9k<$drK;#Ihb%##I_j#-*3l$nB&z+Q0Oy+o32)&ui`6,RK.](,*^(%",
+    "qmwj#4BtA&]9RG)e-i[(V%A0)<0Q0)R9qt(N{Cw)xikG)5xLv)9KDK+IcL.'{SRY'-0T3+t_y+'K&2T$t]@=$5(yt(E7bs(N6W>%",
+    "u%}##y{MQ#,8Wy+{lK;#5UxV%E<F](`t}k$)ibm%n`$##U4`P#p;mKB5.2U$H%*`)^x*A&zehi#dxt##%4$(%b|X0)-m7+'<fnW&",
+    "y(:T$cP3;#,ETk$Ri9<$/^9<$GBIn$i$8U%TG-'%nyvW&QqT(%o&g'%6h)T$oGP5,/@$:#r38n%)g0^4WWND(GHe@&ULg?%bFA%#",
+    "Q9gQ#UM)e,HdL:#V;;##aAoQ#H[P%$qoZ)&$rI/)y1C/)Y*P+'V0l)&D76M67K&UEjz7n%?0|m$v-yt([)cZ'na5-'+s`z*:z|F)",
+    "$tJw*rV_D(b|)G)8(p1*:S`1*Wb?[(YRn-(r];l$_A@n%2<XC'}V^E($2{m%R#&j#T;dSQ<bwpDAK::#r38n%+;315WWND(GHe@&",
+    "ULg?%bFA%#Oed##9S)e,gNK##V;;##aAoQ#H[P%$qoZ)&}AG[(@=C/)WUMW&X`nW&_]3z5l%ipRRi;;:p8A=$O4WV%;c43*|GWt(",
+    "GR't(Q1dw*}Aqt(c|ho%,:]S#Z_H+&J75^(gb>](:D3_)F.;4+SpCK+1C:G)1dkG)l6op&=X'>$UB=($;Hz0)r(8+'4vJ)&}76u(",
+    "qTo?%R'y&${&g'%unO+'Tj.L7N'###U4`P#l$l4Bhr,c#XAl)&w?UR#82]S#_}IT$i?YZ'kb]^)1<-'%1h*S$nA)<$*s&i#nP.>%",
+    "tyI<$x9k<$)(];#Epe*#CYoj#+*3l$pB&z+b0Oy+w'###<c*Y&L'X+'fIu.(5&VW&8aC)%w-=k#F_]q&*>lr'48ou)<%Vu)[1bs(",
+    "'.5E(njvE(-b|A&O2RB&)X::-+z5W%:I(+&yR--'_qo](JWER#`&7D't)qo%vY#A%Ae'V%}?VW%wm*Y&_rzZ'Py^c+XgO[(re9*&",
+    "KB^R#xH_j#EO0=$r1|r'Z0=E(2MYB'#:k<$%mK;#MN:*[HGP5,u)6gZe9s,;/UN'$ujK.(Jt2)&|BPU%Shgp%@$4k$a/4k$=3`>%",
+    ";K+;#YOwQ#Kt6V%%BF](UEMp&f=UE(CmQZ>?dSK+zgFY'ubYZ'DwR$#E2v:#9+*$#;YQ%#3O.ZIW,2m%5:)s'I}J$#u17o&K*ew)",
+    "`&wE(%G't(t7_3)p]K_)ScK_)EQyi#f/3l$OV/C'g6qt(D{yO#Kk|l$PN$@%8k4@%BC:m$1'RB&7|6D'#h-'%Vw/U%jcV:P4S1:#",
+    "+<ZH#9atl$vyJA&nZKq'p/L@&8qjm%dL;)%-cw](h6@+'&BDX&0*^(%XEVW%y$6W%Ts*Y&H:q+'iKJY'z=AZ'GSmF(:Ah>%c/4k$",
+    "p7<k$=dmk$/[dl$lCn@%vWOo%QOIs'EA't(lVaH*8diC'@lWo%>nnk#opl##qa.W%7y+X&;zO+':M,(%igC;#mJTk$2X)<$MW9<$",
+    "GBIn$_CBY'A`QZ'z4nSQRN2:#],yYTWo?+'oPXU%4ctS$mn4R#}sFP#8'+.(ctL(%wYR$#4_C;#VoS;#8TR$#&IkT$i;TX&qM{/)",
+    "203)&C<EW&n?`?$Fe6>%:a3@&=50C'p[Sl$=vk$#7'&'$9OA%#lK_j#rc:A&Uu0##Aexi#?Qbm%j+IB'<+po&]<0n%wc8=${T$R#",
+    "kpf'%ue:)&QC(%$:MCq'4Q_D(5$pj#|0+)%jJ%-'5og](Agf:#PY(N#o@$;EG$PY'q9=W&qUiU%m'r%$6kc$#]),X&n}`&$fE+;#",
+    "Admk$hGu@&W{as(%L-v)WDxo&|/H>$+DC##nYS##A=,##JdL:#Z?@%$,fV,'@vGF4V`k/)c,$X&]^<(%::UR#H$2m$urfp&8;ME(",
+    "VZ3K#8'+.(ctL(%wYR$#4_C;#VoS;#8TR$#&IkT$i;TX&qM{/)203)&C<EW&n?`?$Fe6>%:a3@&=50C'p[Sl$=vk$#7'&'$9OA%#",
+    "lK_j#rc:A&Uu0##Aexi#?Qbm%j+IB'<+po&]<0n%wc8=${T$R#kpf'%ue:)&QC(%$:MCq'4Q_D(5$pj#|0+)%jJ%-'5og](C;ii#",
+    "mN#K#T)oe#UDWo%a%qt(*-,K+DfXH*fuBr'GZqC'jR?o%jWOo%pCn@%E9**&L;z+&e2@['2i2/(cTC_)TgQ`*;p.,'']2<#+*3l$",
+    "lwwo&&1po&1?I0)rxO&$AO1B&',bs($5uq'$y=?%<62$#ipf'%c^Im%ytzB'lWNj#tpe(%C$`,'l^V](+<+_)95^^)o11U$,)j=$",
+    "(RPn%P{pV%&<[]#v(q6C;tJD#}2,q&*0fv){7Sw*fb,v)C?PC'j;$q&+7/o%19^@%G>Xg,7},X%H{X+&oIt/(HKr0)Z9#_)@Wc/)",
+    "tccT$1Z@=$IN%?%/pF>%*pF>%khoc*'bLX&#v$k#MbWt(CjCq'e}2A&6T#;#*PP%$TcO+'_d^v(5P8n%?zp&$=%k*&h3e.(jr80)",
+    "lGb5,oCW,'{*[<#mk8Z'YVWV%M.|$#|jxi#b-`>%pFjB'|t6Y2dGrs(WN=p&S9(&#/)VQ#UM)e,Lpl##T8ZT$TZE'%unO+'aC20)",
+    "}:a+'BjsY'iK.'$qdD@%aPnE(kehI*m3c*&@M&H#ZYy(1pm?G#8p_o&}L@n%$&-k#$c[##@1_Q#/PD##hCC##^AnR#Grc)&?,k/)",
+    "XOs*&:|d)%I@d{,Ig}F(95tr'-IUE(f|)G)APy7+Int4+%^d4+#2+$#^y1##l31x#U<L7Mez:q'^,:m$n5hD'7MZG)2R(H#n]`o%",
+    "=<WD'W.it('z7U%WK2)&+I8@%yIGo%8k4@%aC]QPc.k,;/UN'$ujK.(Jt2)&|BPU%Shgp%@$4k$a/4k$=3`>%;K+;#YOwQ#Kt6V%",
+    "%BF](tU^p&b}4E(bhHs(4MXC'up4@%6pCA%;hTq&K+op&nh:)&;Q2)&zeUydk$3)&{c$##0a$##@[P&#VIX1):Hx,'V*6W%XAQU$",
+    "L$O($M'>W%n0+_)a[&,'{nyC'}XwODV_1:#=x2##jDIq'x&7D'zmpI*CjCq'(}BA&LmR)&`6EW&zz?+'XBw'%Tt4R#oR]q&{ZJr'",
+    "eacG)h_F](U#P&$fI0=$+=e@&-?9m%N$L@&6P=.'9+(['n^V](+n_b+snIZ'VAm.(oxt##Y;:$#`Q&c)YNeo0=Pq)07Ij_#_iZH#",
+    "dN$d#b7Oy+k{/.J|.<q'C(6J*=Eit(#[dF)E41[&W),X&7QAx*Y0;A&hE6'$bWQ(07p]K*A.]K#JD`D'*Z<q&r-^@%/g1B&jTqC'",
+    "rq/U%rq/U%K3/(G62x>%muF>%}UVo&Kw@=$3^,R#GuAT$/;&cXJL3Q#uu6%${pd)%mLU^(<a_](]K.](X9#_)B:gX%WR?I*jIEE(",
+    "3Ftr'bh,@%9Y2<#;QtY&1Ux1*Vw/U%4{Z)&(&*B&$6e;#(7`V%qoZ)&oiA/)):LY&eW}.(an10(z_Mp&[fXn%SG(['I{V'$|:w?%",
+    "A+rs({[m@&a(N?%]*e;#Zih&$Q]?>%;/Z<$5d`&$`9%-'9O;T#==}q'WFND(652G)D?OD'g+-k#%7HvK5%<@&wyH=$0)U-(bsB)&",
+    "xZwQ#;exi#tuD:#gN'G#?w/a#b7Oy+0(###BmQ*&,[6,'i2Z/)]O7+'I*8U%4iO+'{Y^k#gomq&LS1s'uY?t((@AB'A^Qm%`omk$",
+    "%&.j#?61%#?rh'#1.8W;75q+'LQJY'U?<X&7KWV%OB^R#-/Cl$)VVo&WQ=D(b'D@&d>`>%[X]k$fsd##{KK##{KK##&*UR#:%^:#",
+    "#?oI#)5%h?V2(+&ooZ)&<<G[(neZ'#%w)g#=$.+GUj&i#Cz}k$d+.j#K=};#ATS##pYS##UlR<#Y%V?%QMu@&+8T@&zTMu)sRXC'",
+    "4f$@%Jz{m$I-*m$E1/o%cko-'irwW%F7u)%Dh'V$qtq5,EgK;#Ypk$#`MF'$d%CY&b]3.(%XW[(&>?V%4a9<$5PXs(qWiC'ZbRm$",
+    "U7tG#brK;#3;cT$Oo&V%b2@U%cgP%$gW$R#.Z+S#Fn](%6r9<$jL)<$):Jw*7C<k$x<:k]0j3:#c{Y3+Nu@U$_^=-'L6*`)eXHa*",
+    "PHP6,/[.I*hc7t(K.it(EVlA&t<,l#1K@+&K${`*?p2S$?p2S$,9_?%c@u;#4}r*&u6`1*bXF](fn10(w%}##J32$#X'###+CB##",
+    "Am?H#O',k$MR)<$KF}.(o[Be,}+5W&d1<A%epwj#w#LS#,e0U$D4iN,u9i>$b*d<#bMF'$9QsT$W|iH*|X2r'`PlA&'#Kr'$I;l$",
+    "y{l##o[)T$N/HU%gwG+'YCAZ'%lH&$mn4R#B[C;#w7<q&@}Zr'q4=:#sg:L#zKaP#',50Kg{K.(6tuX&8`Z$#r9kM#?dSK+O0Oy+",
+    "kNG/bX[4@&16$q&-(K$#wa9B'G}Ys'MCUE(IW7t([-]q'W>Y0)l-I0)EBwc+=,+$#[y1##1wLt3/IZm$9meq&=%<F(bm-'%Vw/U%",
+    "UmkeCJDzs(wk?t($}#;#3b|]#|@-^#U|[;#dI0=$`)Z<$=xN>%El'['AM+)%MFUk#d(PC'=b9m%RfYm%L0#l$+=e@&^=VD(Z0:B&",
+    "a)LS#qQeX&wF,k$Q',k$OUCl;8'+.(ctL(%wYR$#4_C;#VoS;#8TR$#&IkT$i;TX&qM{/)203)&C<EW&n?`?$Fe6>%:a3@&=50C'",
+    "p[Sl$=vk$#7'&'$9OA%#lK_j#rc:A&Uu0##Aexi#?Qbm%j+IB'<+po&]<0n%wc8=${T$R#kpf'%ue:)&QC(%$:MCq'4Q_D(5$pj#",
+    "|0+)%jJ%-'5og](-<+_)b*A_#ibqn%a{`t(E{bx*1.2B&`i,R#fRqU%;ScY'0=&j#>Z,c+x)GV%']B)&N,g'%w.dmR0x0:#q-nWS",
+    "^Odl$SQzB'S(IH*l<IB'-Su@&rCm;#CTS##Q9gQ#pT-:#cml##HGoQ#Lvf'%:$a+'68_7-O|<-(s%[)&cv{T$ai$##D]1##^a0##",
+    "s,'&$k^Z)&}mD-(OmkY'94<X&r;RT$z/m;#hH%?%^z9<$MR)<$_Z1<$A-@U%=Q2)&d?U-(eFy&$Z*f@%28TF(>gJr'Vt|F)D-D@&",
+    "#9`>%bZ0=$E}[;#O|TJ#}GP5,0);ZIJq/sGo{KS#ym*Y&>1].({=^8-9H_W%hCAZ'|eT^)KY:)&TDMW&<'###9m6@&`}tl$[DnR#",
+    "%ZmX&7sl_)qh-?%kH#;#]h](%42h,'R00##E4$+#@][##B1_Q#bZ.u(7HJG)+/[w*_ZGI*gJOD'*|wj#OV`d,#a-W%A8AZ'9,M-(",
+    "(JK4+}Pr0)R(Rm%?wC@&YVHs(RFME(sO_?%6VRm$1^4q&po}iEF,2:#SMwWSn%ipRRi;;:p8A=$O4WV%;c43*|GWt(GR't(Q1dw*",
+    "}Aqt(c|ho%,:]S#Z_H+&J75^(gb>](:D3_)F.;4+SpCK+1C:G)1dkG)l6op&=X'>$UB=($;Hz0)r(8+'4vJ)&}76u(qTo?%R'y&$",
+    "{&g'%unO+'Tj.L7N'###1TT4H@n5$Nn39##D]1##^a0##s,'&$k^Z)&}mD-(OmkY'94<X&r;RT$z/m;#hH%?%^z9<$MR)<$_Z1<$",
+    "A-@U%=Q2)&d?U-(eFy&$Z*f@%28TF(>gJr'Vt|F)D-D@&#9`>%bZ0=$E}[;#O|TJ#}GP5,qfAH#aSNc#b7Oy+k{/.J;2$##+h9`)",
+    "}Hh,'_#O'$BgM?%}3QB'=f=p&nq>?$41q'$}(;Y&Zo@0)}{e^)A0O,'#=v(%Qx+l#3KlA&3j+F(XK2)&Uw/U%Y4C%#9{)(G(A3Q#",
+    "3GwWSM3WabIGP5,lLR^)o*QU$a2@['Pf,3*cXHa*4NP6,/[.I*Ki7t(K.it(+1op&;}>?$b6+)%[^>,'p{L-($?f-((nA*&{?UR#",
+    "Vq*l$mIIm%jx&i#32<k$]w7U%eO5'%KMe^)Oy@+&Y]fk#/T&D'SrLv)5^PH*aGqt(V+ml$$P&TF&V1:#+F@c#%':m$1W{G)3*Is(",
+    "L1HC'uD7o%RN#A%WbTq&/JaC'ph:)&;Q2)&zeUydk$3)&{c$##0a$##@[P&#89H1):Hx,'V*6W%XAQU$J$O($-r-W%WBy+'?#U-(",
+    "eHOV%48u;#w5h>%q^)<$SnI<$t1@y*$A|)&{=BY'+Pe.(?y(U$axsG#4[hb#b7Oy+H(###L;:/(zbX['?ttY&'F?z*:z|F)cyJw*",
+    "t+bs(%2:G)Zh'a*V}b`*[fD^)^'q[(dHZB&e#?D'omVu(*Xt/(Kll$/vR9=#*6iG#U9ceTpm*S$#v2S$[dA=#-G)<$rT3@&cqA<$",
+    "TDoQ#kpf'%e<{/)Ix80)jNe##=v%##0a$##{J@&#wnJ`):Hx,'V*6W%6]>'$qHDY&KQ0+&&q#X&8d?+';IAZ'/2Lt3/IZm$7=cB&",
+    "A;LF(dm-'%Uw/U%UmkeC0z|F)y?BG)$}#;#U:1:#|buWSA%tW07Ij_#XbN,>>sjZ'B:o-'TmC;#>vzm%iAYB')}AB&e6]Y&a*Q0)",
+    "XgO[(^ULX&9csT$Mx+l#|`Ys'lm-'%rq/U%j<=R:D(###p7jF#8}lP.5s,c#|vi'#O5j{,W1fJ#TuZ)&4PiU%B|]S*b<BT$9oi%$",
+    "E2v:#E8p>%=C<k$`/4k$F1kL,nUM^(;*x](OL;_)I3J/)k`+.(&=5^(T2v:#;+*$#3?@7*7Y90(ApDJ#C=$:#=n^'%=>[S$'/1['",
+    "q2<S#T(7o%Z|kr''w<R#[Yin%'>OeN:03:#qS}WS?RE,_lLdl$zein%tIHn%v&XH*]OGo%{D7o%xspo%5QDq&to+F(SG-'%Uw/U%",
+    "318S$-iL^)0Tk/)oF9Z'c^<(%::UR#:cH=$&lBA&,NgD(s7<k$MR)<$1E=($I2(%$>H<-(?O[S$S|2l$9P9s'jP,v)pAsM#Lc9`)",
+    "TJd/((66W%66QU$RSTY&WRSY&Ay*Y&>KVW%4aH0)qGP5,y1lG#QpFb#b7Oy+k{/.J|.<q')SWD'lSfE(-2:G)^-]q'W>Y0)l-I0)",
+    "QcK_)M|=2*;tf&]HGP5,2R(H#n]`o%[fYs'z>yt(rq/U%WK2)&'`NF)V/2G)yk?t(&EyG#><8%$7s,c#5JYh#`=5a4z,Cw)`wtF)",
+    "/`fE(=9vq&SMsB&t9|:-3gwW%@eH+&FNP['y{K.(RNk/):r`[(v=AZ'33d<#-ANj#tg?C'c{`t(4xMu)U0;A&CLA%#`f,R#En>g-",
+    "(mL:#oe[##k[)T$P_J)&XK2)&b}c)&xT]X&Ofi+'@wS)%y-=k#H3`D'(([r's4=:#o^2Q#I$vWSA%tW07Ij_#(]j?1_l_](VieX&",
+    "g5y&$:7Kl$X(QB'Id*A&xKw?%w'GW%ofF,'8n]^);D1Z'xPWV%OB^R#Bjm.(Hk{T$e@j`*eGP5,=X@EJvI0##%Q,@%)dRr'GpyH*",
+    "I54q&-zcr'qA-'%pA-'%:}IH#Q;oc#b7Oy+k{/.Jbd>D(M%Tw)C[yt(-],v)vgab)9)m_)`LEE(QrLv)5%**&t=$##t#sN#nY.H#",
+    "`Iv-(Hg6,'$W1*&e7zH){?BG)<?a6,@*62*a'p]($ru;#;*m;#|5iG#RpFb#b7Oy+k{/.J|.<q')SWD'lSfE(-2:G)^-]q'W>Y0)",
+    "l-I0)QcK_)M|=2*;tf&]HGP5,2R(H#n]`o%[fYs'z>yt(rq/U%WK2)&'`NF)V/2G)yk?t(snOq#P{v'%.N:)&ASaU%%r,R#Ai}k$",
+    "`AAm%.mek$D`)REZ:2:#{jwWSA%tW07Ij_#8@;ILeIHn%-=e@&Q',k$@fA<$D}]:#&LK##wKK##{t4k$U4)s'[w[q'2Ah>%aJG&$",
+    "REYZ'a63A&yH}q'|E[A&QN};#z0+)%dHQZ'^qp[(b)E-(&V&,'6N9*&1^fW&^]2)&:fnW&kNJ$#zF(eLIGP5,^TU8Oa=?=-;B};#",
+    "#:lA&;PF](^Bv(%A@};#[TXn%v&+S$2<-'%S1Xf-?dSK+O0Oy+k{/.Jz7$##A2_](qupV%JrS;#>J}@&kq[q'[h,@%CUm{,<$FW%",
+    "ue;.(69wp&wsnk#,{4S#l>4(%dMaU%Q2BY'(Y`V%{YR$#c=ld,[OwQ#3gozBzpZF)fr,c#|vi'#O5j{,UTqC'5'nv)#Kit(-],v)",
+    "vgab)=-ra*j;^v)t}Lv)Mdt)&t=$###+8O#YQ%I#;Y8a*L[g2*Ns'1)oxt##Sed##QdJrF$/+4+BAQ0)(8%^(oxt##rut##^x`D&",
+    "|_Mp&I1JG){?BG)g4jF#_9nh.#s,c#|vi'#MagL,`1hH#y<w'%HB_Q#@gL:#.0h>%eD:r'628C'_h-?%&RB$#&7`V%,Z,3*+bBr'",
+    "fU{<$hLwQ#/h+X&9Gp1*(&tY'$COV%,F.'$i'x1*gGP5,77t_#prL@%%y?C'b:wu)#K<X&G'=R#`u-j#l38n%pA-'%1<-'%lz,VG",
+    "T^0:#5PtWSYlNfMiz7n%|L<l#O54q&^7}q')yXs(.7HC'6&E@%&})m$KG?o%1QDq&M1IH)upa['FJKY&@KVW%eG**%rDOj#xeZ$#",
+    "lLuS#|?WV%OWfW&#2k/)T;6W%<N*<#V@x>%o.'i#-.7i#^&9n$s9=W&td.,'=M+)%o&g'%6h)T$}GP5,yF%:#nLJj:NKtS$oS:)&",
+    "bdqU%Al,R#?9{<$^AAm%k0W>%y5v8DT^0:#t6lWSUU*f*LL9Z'gtL(%mVgj#4BtA&]9RG)e-i[(V%A0)<0Q0)R9qt(N{Cw)xikG)",
+    "5xLv)9KDK+IcL.'{SRY'-0T3+t_y+'K&2T$t]@=$5(yt(E7bs(N6W>%u%}##y{MQ#,8Wy+{lK;#Yj2Y&5WK_)fO$F>vR9=#NQK/)",
+    "7o,c#|vi'#O5j{,3)XO#B|#X&]EUR#JGP5,+S;;#+Y5?%/L(%$qA-'%33Sd,?dSK+RP1@#c6lWSA%tW07Ij_#081EJj`$##QB-k$",
+    "Ez}k$%o0Z'+g^^(b'ra*^ur5,TFy[(R:.](<[N](P5lr']@tr'Qw]v)7xLv)%VSF)c:uq',8SA&{s{T$Nvf'%{@n:#uN.@#Om=EJ",
+    "j`$##@[P&#Ot{T0#E}o0Sx%p%7j+F(9LOI*nznJ+tk@s({^Cq'>a$R#4eJ)&8/i;/O|<-(qPXU%&W.'$g>%:#3l@=$r7<k$C0bR/",
+    "EsSF)C_]k$I#u##js`1)CZEc+Azg7->ie3+X{00)s2W,'R*6W%FBA@0K%u+#AK(G#ag4R#>WL(%B?&,'45c/)js@+&rgB<#rQK3+",
+    "9(Eu)+G)<$kL)<$MKDq&zqYs'>G0['8Ds*&}A:r'yU7o%pq7b6?umk$?K+;#SyFV%SBy+'N@.'$RA(=$ZQ<f8[#xk9(XFo&dnbm%",
+    "bV+;#Ap2Y&QL;_)GKS9-5:%E'@s&i#hx&i#vyDk$2;dS$05HU%N&M-(;zN,'d)F2**cr0)(uQs'`9PC'U3xo&mo,E(JF?'#<G=J#",
+    "ZWd4+CRS4+7;-v(PDzs(gX*4+V4n^).6ja*.RjH)5/Xt(/],v)jSE:#bXc9..Jwc*'2gc+Kh<X&kt|F)mP*r'w^p1*Te{/)Pf+.(",
+    "u_Lq&1(xo&lFjB'efrB'XC%2*>Y8a*k7Vp&s8EE(h>|w*EVho&9#|Y'[W#.(G2T@&%QFo&x{jp9s6FJ#b7Oy+@`H=$L7dA&u/ME(",
+    "Vt|F)c4[w*'pBr'r,Q=$1.*$#[$z%$7w'y*<tH=$BLB$#>SH+&,?g2*kth[(CI]3+pnK_)9@-^(QG^:#cml##gKE)#tlEaLeS757",
+    "9o,c#81[)&<PfR#<1]S#_}IT$i?YZ'LQL^)/h*S$pm*S$'N6>%5].>%tyI<$x9k<$drK;#M63###I_j#K:Cl$nB&z+1wm##$(_?%",
+    "qrfp&X`?t(4LPH*G8*G)^wXn%hrK;#xIwQ#AY|S$;};l$8.6j#eqo'$DQ2/(>;y[(y#G1*lV0a*5Tj0)tr5-'Rpl##(#}##4HP5,",
+    ">^VFbVeXWQm39##_56o&ck'C'm=SA&4;2m$>4]S#a_H+&qa6,'se:)&v,@U%hUkY'8{oo&8YNo&`rdF)+G$q&bR'>$9)TS#W-r+&",
+    "=vJ/(9|Sl$6].>%Wt}05`SV2)|u,c#|vi'#O5j{,3)XO#B|#X&]EUR#JGP5,fB+;#-Y5?%?T0%$pA-'%33Sd,zRCK+t#/jE:s>>%",
+    "W@v:#%e1T$h}c)&K*8U%gRoQ#NA(=$,#M:#7OyO#u6FJ#b7Oy+@`H=$L7dA&u/ME(Vt|F)c4[w*'pBr'r,Q=$1.*$#[$z%$7w'y*",
+    "<tH=$BLB$#>SH+&,?g2*kth[(CI]3+pnK_)9@-^(QG^:#cml##gKE)#K=]+R{SP&#Ot{T0%u$C1[Odl$SQzB'[:JH*jhFo&/(xo&",
+    "rCm;#CTS##3)VQ#pT-:#X;;##wKK##Jwq%$ipf'%:$a+']14y61R:Y's%[)&cv{T$}c$##@q8+'tb8F#NKtS$mS:)&ASaU%Al,R#",
+    "?9{<$^AAm%k0W>%]E:)&lt=/42^HM(2?NT;uQ$;EB6$EGP[]1*cVq+'_^<(%LvX=$PF6u(<lVD(n,mq'|Ft)&z/a+'<zO+'0jUW&",
+    "xY_j#t7=p&%yZw*LnEp&wy;S#.xb*&u2W,'V>3_)$sN](0=4X&{W<(%u)ER#RRai#EO0=$I#(n%=r4E(/HJG)hzRr'jL$q&^e2<#",
+    "l<_W%zi?1)50&?%^#gP.vTP&#Ot{T0%u$C1[Odl$SQzB'[:JH*jhFo&/(xo&rCm;#CTS##pYS##A=,##J>;##wKK##Jwq%$ipf'%",
+    ":$a+'>c1J61R:Y'uT^W&$q{T$}c$##c|*<$YpDJ#-Slg#b7Oy+w'###{h*Y&i|W+'fIu.(5&VW&8aC)%w-=k#*#OD'2`hI*&zaH*",
+    "A'*G)OpvE(95qo%dm<@%nCn@%%k'V%*VgW%}W=-'H30['u4.](u9Y5,'|bZ'[`Q%#G;Nj#rT4E(awZr'HCVD(h;#l$|%.j##WQ%#",
+    "5g/##?3(WR@t&R#2:XU%]bB)&Ck|S$MH+;##(`>%-?9m%mGs<$mf2*H2q5$Nn39##D]1##^a0##s,'&$k^Z)&}mD-(OmkY'94<X&",
+    "r;RT$z/m;#hH%?%^z9<$MR)<$_Z1<$A-@U%=Q2)&d?U-(eFy&$Z*f@%28TF(>gJr'Vt|F)D-D@&#9`>%bZ0=$E}[;#O|TJ#}GP5,",
+    "?h6b6NKtS$mS:)&ASaU%Al,R#?9{<$^AAm%k0W>%2B(;Eow3i#x)vWSA%tW07Ij_#Lc9`)VJd/(eg3)%ugN'$RSTY&WRSY&Ay*Y&",
+    ">KVW%4aH0)qGP5,&_@EJj'0##9rtl$x0V?%3k5?%W(Ho%_$JB&6QAn$U7cB&7|6D'CLBY'h-fS:<s>>%90f:#%e1T$-3t)&K*8U%",
+    "iRoQ#NA(=$J3^:#g.ZM#o?UB[:c_D(5$pj#IZ,R#A*z%$C''j#]w]:#44_Q#q+w'%L*8U%z[B)&-I)*&U6Gb*dLTX&qz%W%e.,;*",
+    "#E{%#J*lA&l)tr'W[-'%f$8U%Wp*:[k$3)&89Y_#_;@0)_W}.(P)^v@F1d_)8%g^(D+&W%.F.'$2CDY&3GSY&1CNW%E5HU%V[iU%",
+    "<BnE(>P7o%cZ(aWg>zs(2O/t(qP*r'w3#_)];Q0){Hh,'2}e:#tut##9iaG#ZWd4+b|Uc+S5-v(PDzs(i--c+s.n^)kgg2*.RjH)",
+    "SXZG)M+/I*jSE:#A9hH#xN^RLa)E-(B|#X&X/ER#H0Fj#X'+l$H]s/)z81Z'13d<#t#[A&E?PC'G[<v)Ki7t(`}4E(tVCl$94^R#",
+    "[uY*&r;o2*(3+l$F}]:#B1_Q#.fU'%>ScY'<H8a*(rC_)wz@0)P:n(%Vx,k#cm>D'F*fv)Fd)x*DT7>%W3D_(307V%vCNj#p38n%",
+    "QsVo&g,R<$Rpl##>q=Q#T3{L,c-];#Ap2Y&?V|D3x^6k#SR*A&;j)<$$lA<${*IU$OXqU%KU5'%*LdS$X3JT$Nt5W%]ayU%{'0U%",
+    "b<i>$*s&i#l8Gi#nL'>$'Lw?%jCp>%`<1m%H,8C'0;2m$P}Z<#>9m^)#IlS$UL='%D+CS$FGoQ#PoV>%1^9<$6VJ)&@AUW&1GRT$",
+    "_:/##P#]E#DUBY'sS7&$HgL:#DkQ<$:Ti+'bK/&$xShi#|'`>%ta$E(;$0C'|Kv:#|yy%$[AL##Jn=Q#iXJ)&0Gp1*g,$X&q='&$",
+    ">p%j#:qkr'Vt|F)@s9m%?S@+&zC[S$b'f:#v<Lk$AwC@&R?_Q#L+qH*s:v:#IyFV%9Uf:#4Y%Q#xh]p=WUdl$MbVo&kL)<$F|Q<$",
+    "^ve(%EmR)&&J5'%o+w'%c#n(%icL(%wW?+'W7PU%z+/i#)s&i#;{-j#d-^@%9DHn%%RQm%;2VD(mXtA&NLMk#.&}##oiz%$z-KS$",
+    "'J5'%Fra%$<[C;#Vi9<$z+a>$L*8U%I>t)&[Zg65B&@+'T*5R#VdL:#&AOi#:Ti+'`w,R#+Qhi#|'`>%ta$E(;$0C'#|xi#`$z%$",
+    "/YM:#Xk=Q#iXJ)&0Gp1*g,$X&q='&$>p%j#:qkr'XH$v)@s9m%[M@+&xoX%$b'f:#thI<$CKFo&me[##2asw*D#u##IyFV%W$ii#",
+    "YI2Q#yjjh.X`S)%_Z_](D,hb+M2>2*v1K/(9sM($tbpo%3#it(ETXH*uj4v)$*/D',Pz=$-3Ssa0Ejs(o'@>$PCkT$J+DX&myx[(",
+    "Fns/)EvF'$7s%p%CEL;#J21:#/d/##D(KY&6Ck/)v81Z'hHNW%ty&j#ivQ<$8xN>%`+.j#)[V'$d2AZ'-m7+'V0l)&iLTX&k3d/(",
+    "8XTX&{T^W&B<EW&-y+X&`{=E'JPTk$a/4k$r7<k$Ge5?%O6WD'tk&D'^czB'Q5ND(PA=E(65rn%oHcG@nPq(1-v<%$I=k5+4W`i#",
+    "kNK##}6_Q#g)HU%ZxT-(Vv{/)H74X&ayO>$L)?D'<S4v)&{Xa*:q;.(L#at(o[QH)xikG)pg<v)t:4K+/rb0($)U-(>_I`*S#lY'",
+    "nLRT$U*g?%n.DK+tY:G)M.L;#p-aG#{a)`#zLhy+BbRG)B;JB&e)LS#8N8+&>WIZ'_)F2*uc%2*$M-c+vi8M,Oh,v)IBJG)#AKA&",
+    "j:X>$xDhV%x'1Z';`T^)4?#_)4WIZ'_uW&$(Wdq'p7<k$Y-`>%kL^W&o>MW&b:JY'p57V%lgO&$fr+l#Yz;F(n.%E(39IKM*a3i#",
+    "|t/##@kd)%yPYZ'mb]^)`)D.(?_,.'DHx,'m2Z/)tQ#.(f]0+&jauS#5Xkm$C*KA&pAYB'2xJr'ZJ7o%UF4q&h:wu)0]*r':P7o%",
+    "LgwsIL`GY'n7i+'+E$(%p->j#'QGt(#0Go&4%<@&0=c<$__)T$s>N](s]aG#jic/)3.a&$QoU?%7C=p&vWjB'`VBG)@UFj#k@eX&",
+    ":un:#8.aG#CBHH#SvPs(|v)G)n4=@%SS2<#%c[)%r:H['AIB`)U8Y0)vG_2*ErMk#B}]:#Baa%$_e#X&mC>Q#)i5Q#/fzH)8MXC'",
+    "kgz=$&G<(%q'3_)Lb*S$I2(%$=B)y),C<K+u/iH#OA:Y'f|W+'E4%E(t.%k#G[P+&)$E3*^/sm%GxK;#tCC##5LME(:MXC'ZaGo%",
+    "aXN'$aw/['w4.](4M'G#OI)u41G0H)=#%E(+s|A&%7/o%C-*m$fXZm$?w2T$B|d)%VC(+&<^eX&F/F2*&cs/)`DIU$C.*$#x:v:#",
+    "[=TF(R%Tq'%b{<$|%.j#=61%#Q;Nj#1Z[q'Wc)f+_:*T$*MoQ#.92$#R''&$iTE'%]bB)&U0k*&5mt)&o{0U$TH*<#F/ZB&.5vv)",
+    "s+D}IqQ?BG;en{,Z2(+&mb]^)bNHj#mM3;#Tto'$qVuX&NT+.(saO[(AyC.(#<k*&=csT$/cZ$#h`@=$K#(n%-AjB'El50KgwIT$",
+    "2:gD(%6hH#Gq<R#+{AT$'1;Y'k:HU%qA,(%JrS;#DLPn%(OrB'Nw[q'rBb=$}p;rI>_E9BE]Fo&|d]k$Cz}k$E}[;#W|VH#2FHU%",
+    "6:UR#'zwk#Sumk$?GAm%#T%`5I[O&$Y{t##/TS##^FC##n3*$#fxt##IE?&$5R>,'K%=E(.{ll$<.+##2b|q'K{cw*@c^E(:&E@%",
+    "wBU0(lIt)&OART$%LJ$#/*3l$Ecbm%AKFo&kD9m%qZ;##{c4R#,ga%$${BS$NY,:#B.aG#J6FQL}#E-(@L|)&X/ER#H0Fj#ZV-?%",
+    "gQc/)^sC.(j}R<#rNXn%-7JG)??Mv)AN}q'[`=p&)h;;#)5/&$/z6V%hqY=$$mL:#m#NQ#aUP%$ooZ)&&tx[(F2@6,}rN](isA*&",
+    "yXG&$JFVj#BC<q&gzTv)eb.z+@P2<$U_A0(r57V%vCNj#3^:A&nmVo&('R<$Rpl##Zk=Q#T3{L,$(];#`>5-'I',;#6e3i#KVuWS",
+    "A%tW07Ij_#X7;.(VmjZ':Hx,'8u%W%6]>'$qHDY&lb@+&1sP+&-->W%;z9Y'@(###-]zF#lQdl$[;g?%|6$H5c)Y=$q#Lt3j8Jm$",
+    "9=cB&A;LF(fA0U%Uw/U%=&5W&N`P[',hgW%@5g2AqpZF)Qr,c#|vi'#MagL,/A%v(5zcr'lhGt(j7:G)9Ho3)n-I0)n]K_)/#90)",
+    "3Ze##b/2##1wLt3/IZm$7=cB&A;LF(dm-'%Uw/U%UmkeC0z|F)y?BG).Y0n%-H^m$I1/o%d`>u(:f2/(iAj+&>[g$/J[ED(t}`D&",
+    "?hTq&9P9s'S.it(v&Rx*Ka77+(KV2*cVr0)Du=-'y#+Y&*<[<#y-`H#8GVkCekRY'um)T$yDfR#2R{&Pu/Oy+k'###N4Kq'`U{<$",
+    "YDnR#ATmX&b]3.(C{sY'kb3;#:ty5,W{t##W{t##z:w?%|IdF)ejwD(8MXC'T4'o%gV*<#6i4R#oVtS$P_J)&{AG[(nJnR/z@xm/",
+    ";dI=#9uU?%-Z<k$Ee6>%HnK@&I2i+'fs4:#d.1:#Bqe;+19I0)lDe.(/V%-'vcdY&'@An%D*JB&$2|r'2^6u(LkhI*i8$;#e*2:#",
+    "BI^M#1qQB&l:wu)|)4k$&@Dk$t58[';.}_)'7wc+3MDv)@|Ot(aQ6u(*/?D'*KkB&F|e8-9N9*&OpL-(q%[)&}UfR#0]pi#g_6>%",
+    "/^9<$/.7i#]^E'%g$8U%g*n-(fs@+&gqgURB*k7@5LND(ts/C'1+IU$t7j0)l<v^)hEo'%pCNj#/^:A&nmVo&*VTk$TDoQ#y{MQ#",
+    "T3{L,$(];#=Y}X&^pfc+;jp1*L|{T$.{5j#kbpi#}:5p&L.js(ylIm%BxL:#2?iU%g7k/)]Qc/)b)D.(/V%-'pxP+&t{/V$G>YU$",
+    "M>::-@hnk#{acm$Z%U@%<?7o%oSeF(PpxI*g}n:#TS2%$f]_WSl:$##y1@P9GX^7-1Zb3+_j,(%L2'&$kCB$#ak/1)bi$3*CWd4+",
+    "r`d$#R0Fo&|O{<$t`}{,Bh*Y&J/HU%N.=W&nJQu)e5fv)iP+w)_1by*ABzF#QVXU%6:UR#cP5]#|M.I#^i#.('R{*&A5DS#^E,@%",
+    "b(PC'[OdF)H@uq'R_tA&,h:<#k(#)%T@IZ'XDIv4/E[q'Y|in%%U#S#[^>,'d^W[(HNOV%smwj#(%%p&s,YI#'}aG#lTN'$_w/['",
+    "<l+.(0n]^)3R8M,Qi4q&WgV'$Mo'['v>I0)?@H6,9?>z+.lWI*@hnE(6:'o%.HawK6NEm%;_]k$-^,R#ji&V%bbB)&gkU'%:@#;#",
+    "8Fx>%FmI|5H'PhC*q=W%^,'b*dCKG(VMs<$Vpl##T6,(%m&h,'iYP['(=5^(B@Wu(=7GD'|>vq&'3*m$/(];#H63i#IGIo_$1s<$",
+    "N%W>%:s>>%S*f:#^$z%$'xc)&+*y[(3q>P#uf/t(>$/D'sCl<#VyEW%}ON](Z's`*jS3K+jx|A&raV'$n|X0)vB/7CnM8M(N9NT;",
+    "4-qZ#raxN(+Ne@&OKCl$|i`&$;jY*&`-1Z'9,M-(]Eq+'yW<(%i'e;#e-_?%Lv7C'm5%|I$nB)&#r,R#I?Sl$Q}wo&3P9m%N#&j#",
+    "yF<(%cA^:#=Eg$/A&B##>;a+'TC'&$J<tA&o?8a*qRwp&,EPC'zs/C'z0rs(pJ@+&g$8U%DY<-(znM'%IH+;#b-`>%zb.>%[+/i#",
+    "V;;##Vk=Q#}/Mu)45v:#fE43*9r9'0j<I.I7WjF#]EV]?1o(`#fJ1=#,O8:#z2)-#5HG##Wjh1*{NR4+tLP5,5B^-(7_.,'E`LE(",
+    "e8FD(;<_$/>@0?#n4zb#@jCq'a;%p&coE]([l`[(iS`;/`E%m0ulP+=tLP5,Q<^-(vd.,'E`LE(e8FD(;<_$/1LHO#%XR/)5skY'",
+    "x7c%#ojwD(__|$#|xr(1Lr5sI]E::#$)j=$]GxI*/M+)%;Z;F()u|?/?`g/S^r,k#&S[l$P]5W&xi#S#|_###[n*<$i-B+'Ch=I#",
+    "V]^E(:8P>$8h*Y&X#n^)KuV](hDIU$-*4q&|Em3+bF@%$)-###/R$##eMrN#/KR@/Mqm)$E-hl0[pfT0OF{E#?q|C3d762)KT)*&",
+    "#+Kj._37o%:lZr'6dlF)&<Vu)GhlA&|2*m$nX;Q-M(>c*Umk$#;p0U%KW+S$pgP+&Qnw](bfEc+K3J/),m6,'g`kT$}m2<$b(PC'",
+    "f#[w*(uPn%Dvwj#Pt1>%@:&##&#}##{XG1@fN5q<?vd)%a4r0)gl$iL*Dra)vdc4+lM3@&}w9+'$;c{6?|L[2zHWo%NE+w)HP&,'",
+    "VX--'VYo^0K^sJ'[/tr'b(-U03S`G3|-a[(7^cT$v`/##hoRE#`zU?%W6sx*7mbd,MB?+'xIp^&VWpD'f@LF(-#;$#-jV](tF8['",
+    "-@ZB&mw2##Aa[d,[??+'/wLD(Z6C$#vv:/(Id;)%/hB/(TYt$#VkfE(Wc6P#m$[d,MB?+'t5mH&)ei['UB5^(ix2$#VFME(c4?D'",
+    "#ttY&|t2##3d[d,[??+'fIu_(?1;$#DS1s's@2m$zTIs't_|$#GmN](ik>P#+=zp2YNN1*xIp^&VWpD'f@LF(-#;$#-jV](tF8['",
+    "-@ZB&R11##$?g2*pN;F(Q-BB&Ai9B&*L6u(D=qa*#L.&-))>o&9R(F#C)l`)V*###Y`7##4@.c*fU@D(L%&4*[+d^#/ScJ55j0:#",
+    "Tl3i#i}{bU$I$##InqA2JEpE]+()%$CpDJ#q<Le#lpZF)PrJr'&)dm$48(+&2Y|4+k.$F(N,xj#ePB/(RS{/)]?W1*bTAZ'Y2{U$",
+    "CO1B&[bpI*^K-^(E`6'$U>Is'#1rs(Cf46Ys_No&mXtA&*U[Y&s59Z'k^UW&rdnR#%+?o%Sa>,'Qh?G#@=L.(D{W&$c`BA&LG[F)",
+    "|-5E(UMr=$5SI*&rkLeAU<Uu)EW+K#:XW&$B>ZT$sw+S#oM3;#BxM?%++|*&Yt3S#)Xkm$Yc_j#n3*$#x+w-'nmN?%V>Fj#$IAN8",
+    "y^W&$B>ZT$6F.'$63Fj#]rM?%G%|*&=z3S##V;;##SZm$`0>j#^E+;#zZy['QsN?%VjC;#QJZF#i;<,9XI2&#d]@(#z<%*#h5;.#",
+    "5T{F#=0};,[EBL4%VQi8#WtBEw_QL,M}YF#Sy^HK_@{LcDnTL,ca]lYcBTL,UP####x2##W=Sw*A(<k$;nTd,EQdTY(^Ud,5(u+#",
+    "iWJ$##x?P##|EyK_/cN#&{9A^qn/##-Yjh.XxOG#3;SC/u%-[9V&1CGivMh9r-af-%E:'%0<,(%:bP%$[^]-(lW|/(A]X['W;8['",
+    "v6_2*3h*S$c(###>kQ<${tQs'R*cs'mO`D'mO`D'*)dm$sH>o&3b>>%=3^@%/>cT$/u&V%=wDJ#E/@P9v/@h#+_D:#t#Z<$;eH%$",
+    "SsY<$MW9<$@fA<$,G&u(N')H)8HJG)t=nv)tA:<$YI1<${P,:#.s&i#-w+k$}@Oi#y{MQ#{RK.(a@b0)LuJr']{`t(,Fvv)V0y>%",
+    "<4_Q#0PiU%D*:Y'v(;S$zOl_)[ez0)x_z0)Oh^c+BU3_)sB3S$MH8%$S8[S$zaD:#bE8%$O4VQ#ArT:#p-<v)QXZG)^%@1)'6P1)",
+    "/4###",
+);

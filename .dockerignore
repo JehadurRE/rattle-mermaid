@@ -1,0 +1,4 @@
+# The image is FROM scratch + the static binary only.
+*
+!Dockerfile
+!rattle-mermaid

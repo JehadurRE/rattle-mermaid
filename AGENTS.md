@@ -1,6 +1,10 @@
 # AGENTS.md
 
-rattle-mermaid: Mermaid diagrams -> SVG renderer (23 types: flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline, journey, quadrantChart, xychart-beta, sankey-beta, kanban, block-beta, C4, requirementDiagram, packet-beta, architecture-beta, radar-beta, treemap-beta, zenuml), 100% Rattle, zero deps. mmdc-compatible CLI (-i/-t/-b/-w/-H/-s/-c), root action.yml composite GitHub Action.
+rattle-mermaid: Mermaid diagrams -> SVG/PNG renderer (23 types: flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline, journey, quadrantChart, xychart-beta, sankey-beta, kanban, block-beta, C4, requirementDiagram, packet-beta, architecture-beta, radar-beta, treemap-beta, zenuml), 100% Rattle, zero deps. mmdc-compatible CLI (-i/-t/-b/-w/-H/-s/-c) plus --format png (native
+rasterizer) and --watch, root action.yml composite GitHub Action,
+install.sh one-line installer, .github/workflows/docker.yml GHCR publish
+on release tags (never tag/release without JR: he runs the --proved
+build, visual PNG QA and benchmarks first).
 
 ## Rules
 - The renderer stays 100% Rattle in `src/main.rt` (Rust dialect,
@@ -11,7 +15,7 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (23 types: flowchart, sequence,
   for f in tests/*.mmd examples/*.mmd; do ./build/rattle-mermaid "$f" -o "${f%.mmd}.svg"; done
   then review the diff before committing.
 - Never claim proved/verified builds unless a proved build actually ran.
-  Default/release builds are unproved. Current version: 0.5.0 (latest published release). A --proved
+  Default/release builds are unproved. Current version: 0.6.0 (in development; latest published release v0.5.0). A --proved
   build of v0.3.0 was run by JR 20 Dec 2026 (exit 0, zero proof errors,
   19.63 s, 2.56 GiB peak RSS, 994,224-byte binary, main.verdict
   generated, on the 9,097-line 10-diagram codebase). A --proved build
@@ -39,6 +43,11 @@ rattle-mermaid: Mermaid diagrams -> SVG renderer (23 types: flowchart, sequence,
   dummy-node expansion `sg_expand`, barycenter/median + adjacent-swap
   crossing minimization `sg_minimize`, median-alignment coordinates;
   dummy centres become `Edge.waypoints`), `render` (SVG string,
+  `svg_to_png` rasterizes our own SVG: scanline fill/stroke/markers/
+  dash/opacity/transforms, embedded Latin+Bengali glyph outlines
+  (PNG_FONT, base-90 packed), fixed-Huffman DEFLATE PNG encoder;
+  `run_watch` polls input contents every 250ms, std::signal SIGINT
+  exits 0),
   `curve` from init directive), `edge_points`, `edge_path`.
   `sg_order_real` shares the ordering stage with class (`cls_grid`
   order param), state and ER. `validate_source` backs `--check`

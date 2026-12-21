@@ -1,19 +1,27 @@
 ---
 name: rattle-mermaid
-description: Render Mermaid diagrams (.mmd) — flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline — to self-contained SVG with the rattle-mermaid binary (100% Rattle, zero dependencies, no browser/Node). Use when a diagram needs to become an SVG file for docs, READMEs, CI, or embedding.
+description: Render Mermaid diagrams (.mmd) — 23 types incl. flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline, journey, quadrant, xychart, sankey, kanban, block, C4, requirement, packet, architecture, radar, treemap, zenuml — to self-contained SVG or native PNG with the rattle-mermaid binary (100% Rattle, zero dependencies, no browser/Node). Use when a diagram needs to become an SVG/PNG file for docs, READMEs, CI, or embedding, or to lint Mermaid in CI.
 ---
 
 # rattle-mermaid
 
 Convert Mermaid diagram source to a clean, responsive, self-contained SVG
-using a single small native binary (rattle-mermaid 0.4.0). No Chromium, no
-Node, ~1 ms per render. Non-ASCII labels (e.g. Bangla, accented Latin) are
-supported.
+(or PNG, via the built-in pure-Rattle rasterizer — no Chromium) using a
+single small native binary (rattle-mermaid 0.6.0). No Node, ~1 ms per
+SVG render. Non-ASCII labels (e.g. Bangla, accented Latin) are supported
+in SVG and PNG (embedded glyph outlines; see README honest limits).
 
-## Build (once)
+## Install / build (once)
 
-Needs the Rattle compiler. Community rattleup prebuilt (unofficial — verify
-SHA256 `fd8940895869c128ae6f43b01366ef292168f139a247633582601b729179fcca`
+```bash
+curl -fsSL https://raw.githubusercontent.com/JehadurRE/rattle-mermaid/main/install.sh | sh
+# or Docker:
+docker run --rm -i ghcr.io/jehadurre/rattle-mermaid < diagram.mmd > diagram.svg
+```
+
+From source, needs the Rattle compiler. Community rattleup prebuilt
+(unofficial — verify SHA256
+`fd8940895869c128ae6f43b01366ef292168f139a247633582601b729179fcca`
 for `rattle-x86_64-linux.tar.gz`, release rattle-3237c1496; upstream is
 anthropics/rattle):
 
@@ -25,25 +33,28 @@ rattle-x86_64-linux/bin/rattle-run --release --build-only -o build/rattle-mermai
 ## Use
 
 ```bash
-./build/rattle-mermaid diagram.mmd > diagram.svg
-cat diagram.mmd | ./build/rattle-mermaid -o diagram.svg
-./build/rattle-mermaid --help
+rattle-mermaid diagram.mmd > diagram.svg
+rattle-mermaid -i diagram.mmd -o diagram.png -s 2     # native PNG
+rattle-mermaid -i diagram.mmd -o diagram.svg -t github-dark -b transparent
+rattle-mermaid --check diagram.mmd                    # CI lint, line:col errors
+rattle-mermaid --markdown README.md --out-dir diagrams/ --format png
+rattle-mermaid -i diagram.mmd -o diagram.svg --watch  # live reload
+rattle-mermaid --help
 ```
 
-Exit code is non-zero with a message on stderr for unreadable input, empty
-input, or an unsupported diagram type (e.g. `quadrantChart`).
+mmdc-compatible flags: `-i/-o/-t/-b/-w/-H/-s/-c`. Exit code is non-zero
+with a message on stderr for unreadable input, empty input, or an
+unsupported diagram type.
 
 ## Supported
 
-Ten diagram types: `flowchart`/`graph` (TD/TB/BT/LR/RL, shapes, labeled
-edges, nested subgraphs, `classDef`/`style`/`:::class`), `sequenceDiagram`
-(actors, notes, alt/opt/loop/par, activations, autonumber), `classDiagram`,
-`stateDiagram`/`stateDiagram-v2`, `erDiagram`, `pie`, `gantt`, `gitGraph`,
-`mindmap`, `timeline`. Output is deterministic (byte-identical for
-identical input). See README compatibility matrix for details.
+Twenty-three diagram types (see README compatibility matrix). Output is
+deterministic (byte-identical SVG and PNG for identical input). Themes:
+default/dark/forest/neutral/github-light/github-dark, plus `%%{init}%%`
+themeVariables/curve/look and `-c` config files.
 
 ## Limits
 
-Not all of Mermaid: journey/quadrant/requirement/C4/sankey/XY/block and
-newer types are rejected with a clear error. No themes. See README
-"Honest limits" and the compatibility matrix.
+Not all of Mermaid: layouts are Sugiyama heuristics, not dagre-exact;
+PNG text uses embedded Latin/Bengali glyph outlines (no emoji, no
+Bengali conjunct shaping). See README "Honest limits".

@@ -40,7 +40,7 @@ done
 echo 'flowchart LR
     A --> B' | ./build/rattle-mermaid | grep -q '<svg' && echo "ok   stdin"
 ./build/rattle-mermaid --help | grep -q 'USAGE' && echo "ok   --help"
-./build/rattle-mermaid --version | grep -q '0.5.0' && echo "ok   --version"
+./build/rattle-mermaid --version | grep -q '0.6.0' && echo "ok   --version"
 
 # Regression: unsupported diagram types are rejected, non-zero, clear stderr
 if printf 'notARealDiagram\n    title Reach\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
@@ -57,7 +57,7 @@ for kind in sequenceDiagram classDiagram stateDiagram-v2 erDiagram pie gantt git
         : # header-only may render or error; dispatch must not say unsupported
     fi
 done
-echo "ok   v0.5.0 diagram types dispatched"
+echo "ok   diagram types dispatched"
 grep -q 'fee2e2' tests/styled.svg && echo "ok   classDef fill"
 grep -q 'Outer System' tests/styled.svg && grep -q 'Inner Core' tests/styled.svg && echo "ok   nested subgraph"
 grep -q '77.2%' tests/pie.svg && echo "ok   pie percent"
@@ -401,6 +401,164 @@ for dir in LR RL TD BT; do
         fail=1
     fi
 done
+
+# v0.6.0 native PNG export: signature, IHDR size, pixel content,
+# theme/background/transparent/size/scale/config, markdown, stdout.
+png_magic() { head -c 8 "$1" | od -An -tx1 | tr -d ' \n'; }
+png_width_hex() { dd if="$1" bs=1 skip=16 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-basic.png
+if [ "$(png_magic /tmp/rm-basic.png)" = "89504e470d0a1a0a" ]; then
+    echo "ok   png signature"
+else echo "FAIL png signature"; fail=1; fi
+# basic viewBox is 311x456 = 0x137 x 0x1c8
+if [ "$(png_width_hex /tmp/rm-basic.png)" = "00000137" ]; then
+    echo "ok   png IHDR width"
+else echo "FAIL png IHDR width $(png_width_hex /tmp/rm-basic.png)"; fail=1; fi
+png_bytes=$(wc -c < /tmp/rm-basic.png)
+if [ "$png_bytes" -gt 4000 ]; then
+    echo "ok   png non-trivial content ($png_bytes bytes)"
+else echo "FAIL png too small ($png_bytes bytes)"; fail=1; fi
+# Deterministic: same input, byte-identical PNG.
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-basic2.png
+cmp -s /tmp/rm-basic.png /tmp/rm-basic2.png && echo "ok   png determinism" || { echo "FAIL png determinism"; fail=1; }
+# Every example renders to a valid PNG (all 23 types covered).
+png_all=1
+for ex in examples/*.mmd; do
+    if ! ./build/rattle-mermaid -i "$ex" -o /tmp/rm-ex.png \
+        || [ "$(png_magic /tmp/rm-ex.png)" != "89504e470d0a1a0a" ]; then
+        echo "FAIL png render $ex"; png_all=0; fail=1
+    fi
+done
+[ "$png_all" = 1 ] && echo "ok   png all examples"
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-dark.png -t github-dark
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-trans.png -b transparent
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-bg.png -b '#112233'
+if cmp -s /tmp/rm-basic.png /tmp/rm-dark.png || cmp -s /tmp/rm-basic.png /tmp/rm-trans.png \
+    || cmp -s /tmp/rm-basic.png /tmp/rm-bg.png; then
+    echo "FAIL png theme/transparent/background had no effect"; fail=1
+else echo "ok   png theme/transparent/background"; fi
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-w800.png -w 800
+if [ "$(png_width_hex /tmp/rm-w800.png)" = "00000320" ]; then
+    echo "ok   png -w width"
+else echo "FAIL png -w width $(png_width_hex /tmp/rm-w800.png)"; fail=1; fi
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-s2.png -s 2
+if [ "$(png_width_hex /tmp/rm-s2.png)" = "0000026e" ]; then
+    echo "ok   png -s scale"
+else echo "FAIL png -s scale $(png_width_hex /tmp/rm-s2.png)"; fail=1; fi
+printf '{"theme":"dark","themeVariables":{"primaryColor":"#123456"}}' > /tmp/rm-cfg.json
+./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-cfg.png -c /tmp/rm-cfg.json
+if cmp -s /tmp/rm-basic.png /tmp/rm-cfg.png; then
+    echo "FAIL png -c config had no effect"; fail=1
+else echo "ok   png -c config"; fi
+./build/rattle-mermaid --format png examples/basic.mmd > /tmp/rm-stdout.png
+if [ "$(png_magic /tmp/rm-stdout.png)" = "89504e470d0a1a0a" ]; then
+    echo "ok   png --format stdout"
+else echo "FAIL png --format stdout"; fail=1; fi
+if ./build/rattle-mermaid --format jpeg examples/basic.mmd > /dev/null 2>&1; then
+    echo "FAIL unknown --format accepted"; fail=1
+else echo "ok   unknown --format rejected"; fi
+md3=$(mktemp -d)
+printf '# Doc\n\n```mermaid\nflowchart LR\n A --> B\n```\n\n```mermaid\npie\n "x" : 1\n "y" : 2\n```\n' > "$md3/doc.md"
+./build/rattle-mermaid --markdown "$md3/doc.md" --out-dir "$md3/out" --format png > /dev/null \
+    && test -f "$md3/out/diagram-1.png" && test -f "$md3/out/diagram-2.png" \
+    && [ "$(png_magic "$md3/out/diagram-1.png")" = "89504e470d0a1a0a" ] \
+    && echo "ok   --markdown png fences"
+rm -rf "$md3"
+# Bangla labels rasterize (embedded Bengali outlines), not .notdef-only:
+# the Bangla PNG must differ from an ASCII-label PNG of the same shape.
+printf 'flowchart LR\n    A[বাংলা] --> B[ঢাকা]\n' | ./build/rattle-mermaid --format png > /tmp/rm-bn.png
+printf 'flowchart LR\n    A[xxxx] --> B[yyyy]\n' | ./build/rattle-mermaid --format png > /tmp/rm-ascii.png
+if cmp -s /tmp/rm-bn.png /tmp/rm-ascii.png; then
+    echo "FAIL png Bangla labels identical to ASCII"; fail=1
+else echo "ok   png Bangla labels"; fi
+
+# v0.6.0 --watch: initial render, change re-renders, error keeps
+# watching, recovery re-renders, SIGINT exits 0.
+watch_dir=$(mktemp -d)
+printf 'flowchart LR\n A --> B\n' > "$watch_dir/in.mmd"
+./build/rattle-mermaid -i "$watch_dir/in.mmd" -o "$watch_dir/out.svg" --watch \
+    2> "$watch_dir/log.txt" &
+watch_pid=$!
+watch_wait() {
+    # $1 = pattern expected in out.svg, up to ~5s
+    n=0
+    while [ "$n" -lt 50 ]; do
+        if [ -f "$watch_dir/out.svg" ] && grep -q "$1" "$watch_dir/out.svg"; then
+            return 0
+        fi
+        sleep 0.1
+        n=$((n + 1))
+    done
+    return 1
+}
+if watch_wait '>B<'; then echo "ok   watch initial render"; else
+    echo "FAIL watch initial render"; fail=1; fi
+printf 'flowchart LR\n A --> C\n' > "$watch_dir/in.mmd"
+if watch_wait '>C<'; then echo "ok   watch re-render on change"; else
+    echo "FAIL watch re-render on change"; fail=1; fi
+printf 'notARealDiagram\n' > "$watch_dir/in.mmd"
+sleep 1
+if kill -0 "$watch_pid" 2>/dev/null && grep -q 'still watching' "$watch_dir/log.txt"; then
+    echo "ok   watch error keeps watching"
+else echo "FAIL watch error keeps watching"; fail=1; fi
+printf 'flowchart LR\n A --> D\n' > "$watch_dir/in.mmd"
+if watch_wait '>D<'; then echo "ok   watch recovers after error"; else
+    echo "FAIL watch recovers after error"; fail=1; fi
+kill -INT "$watch_pid"
+if wait "$watch_pid"; then echo "ok   watch SIGINT exits 0"; else
+    echo "FAIL watch SIGINT exit code $?"; fail=1; fi
+grep -q 'watch: rendered' "$watch_dir/log.txt" \
+    && echo "ok   watch status lines" || { echo "FAIL watch status lines"; fail=1; }
+rm -rf "$watch_dir"
+# --watch also renders PNG output.
+watch_dir=$(mktemp -d)
+printf 'flowchart LR\n A --> B\n' > "$watch_dir/in.mmd"
+./build/rattle-mermaid -i "$watch_dir/in.mmd" -o "$watch_dir/out.png" --watch \
+    2> /dev/null &
+watch_pid=$!
+sleep 1
+kill -INT "$watch_pid"
+wait "$watch_pid" || true
+if [ -f "$watch_dir/out.png" ] && [ "$(png_magic "$watch_dir/out.png")" = "89504e470d0a1a0a" ]; then
+    echo "ok   watch png output"
+else echo "FAIL watch png output"; fail=1; fi
+rm -rf "$watch_dir"
+
+# v0.6.0 distribution: install.sh syntax + checksum behaviour against
+# a fake local release, docker.yml structure.
+sh -n install.sh && echo "ok   install.sh sh -n"
+fake_rel=$(mktemp -d)
+cp build/rattle-mermaid "$fake_rel/rattle-mermaid-v9.9.9-x86_64-linux"
+(cd "$fake_rel" && sha256sum rattle-mermaid-v9.9.9-x86_64-linux > SHA256SUMS.txt)
+install_dir=$(mktemp -d)
+if INSTALL_DIR="$install_dir/bin" RATTLE_MERMAID_VERSION=9.9.9 \
+    RATTLE_MERMAID_BASE_URL="file://$fake_rel" sh install.sh > /dev/null 2>&1 \
+    && "$install_dir/bin/rattle-mermaid" --version | grep -q '0.6.0'; then
+    echo "ok   install.sh installs verified binary"
+else echo "FAIL install.sh install"; fail=1; fi
+printf '0000000000000000000000000000000000000000000000000000000000000000  rattle-mermaid-v9.9.9-x86_64-linux\n' \
+    > "$fake_rel/SHA256SUMS.txt"
+if INSTALL_DIR="$install_dir/bin2" RATTLE_MERMAID_VERSION=v9.9.9 \
+    RATTLE_MERMAID_BASE_URL="file://$fake_rel" sh install.sh > /dev/null 2>&1; then
+    echo "FAIL install.sh accepted checksum mismatch"; fail=1
+elif [ ! -e "$install_dir/bin2/rattle-mermaid" ]; then
+    echo "ok   install.sh checksum mismatch fails"
+else echo "FAIL install.sh installed despite mismatch"; fail=1; fi
+rm -rf "$fake_rel" "$install_dir"
+if grep -q 'ghcr.io/jehadurre/rattle-mermaid' .github/workflows/docker.yml \
+    && grep -q '"v\*"' .github/workflows/docker.yml \
+    && grep -q 'packages: write' .github/workflows/docker.yml; then
+    echo "ok   docker.yml GHCR on tags"
+else echo "FAIL docker.yml structure"; fail=1; fi
+if command -v python3 >/dev/null 2>&1 \
+    && python3 -c 'import yaml' 2>/dev/null; then
+    if python3 -c 'import yaml,sys; yaml.safe_load(open(".github/workflows/docker.yml"))'; then
+        echo "ok   docker.yml valid YAML"
+    else echo "FAIL docker.yml invalid YAML"; fail=1; fi
+else
+    echo "ok   docker.yml valid YAML (skipped: no python3/yaml)"
+fi
+
 
 # Benchmark fixture renders
 ./build/rattle-mermaid benchmarks/big221.mmd | grep -q '<svg' && echo "ok   big221 benchmark fixture"

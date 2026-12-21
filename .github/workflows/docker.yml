@@ -1,0 +1,96 @@
+name: Docker
+
+# Publish the minimal FROM-scratch image to GHCR on release tags.
+# The image packages the released --proved static binary asset, so
+# this waits for the release asset to appear if the tag was pushed
+# before the release was created.
+on:
+  push:
+    tags:
+      - "v*"
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to package (e.g. v0.6.0)"
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository (Dockerfile)
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION:-$RELEASE_TAG}"
+          if [ -z "$version" ]; then
+            version="${GITHUB_REF_NAME}"
+          fi
+          case "$version" in
+            v*) ;;
+            *) version="v$version" ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Packaging rattle-mermaid $version"
+
+      - name: Download released proved binary and verify SHA-256
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          asset="rattle-mermaid-${VERSION}-x86_64-linux"
+          base="https://github.com/JehadurRE/rattle-mermaid/releases/download/${VERSION}"
+          # The tag can land before the release asset is uploaded;
+          # wait up to ~5 minutes for it.
+          for attempt in $(seq 1 30); do
+            if curl -fsSL -o "$asset" "$base/$asset" \
+               && curl -fsSL -o SHA256SUMS.txt "$base/SHA256SUMS.txt"; then
+              break
+            fi
+            if [ "$attempt" = "30" ]; then
+              echo "Release asset $asset not found at $base" >&2
+              exit 1
+            fi
+            echo "Asset not published yet, retrying in 10s ($attempt/30)"
+            sleep 10
+          done
+          grep " ${asset}\$" SHA256SUMS.txt | sha256sum -c -
+          cp "$asset" rattle-mermaid
+          chmod +x rattle-mermaid
+          ./rattle-mermaid --version
+
+      - name: Build image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker build -t "ghcr.io/jehadurre/rattle-mermaid:${VERSION}" .
+          docker tag "ghcr.io/jehadurre/rattle-mermaid:${VERSION}" \
+            "ghcr.io/jehadurre/rattle-mermaid:latest"
+          # Smoke test: render a diagram through the image.
+          printf 'flowchart LR\n    A --> B\n' \
+            | docker run --rm -i "ghcr.io/jehadurre/rattle-mermaid:${VERSION}" \
+            | grep -q '<svg'
+
+      - name: Push to GHCR
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            -u "${{ github.actor }}" --password-stdin
+          docker push "ghcr.io/jehadurre/rattle-mermaid:${VERSION}"
+          docker push "ghcr.io/jehadurre/rattle-mermaid:latest"

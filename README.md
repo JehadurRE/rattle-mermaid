@@ -1,13 +1,14 @@
 # rattle-mermaid
 
 Render [Mermaid](https://mermaid.js.org/) diagrams to clean, self-contained
-SVG — in **100% [Rattle](https://github.com/anthropics/rattle)**, zero
+SVG or PNG — in **100% [Rattle](https://github.com/anthropics/rattle)**, zero
 dependencies, no browser, no Node, no JavaScript runtime.
 
-One small native binary reads a `.mmd` file (or stdin) and writes SVG to
+One small native binary reads a `.mmd` file (or stdin) and writes SVG/PNG to
 stdout (or a file). The whole renderer — parsers, layout engines, and SVG
 emitters for **twenty-three diagram types** — is a single Rattle source file:
-[`src/main.rt`](src/main.rt). Current version: **0.5.0** (latest published release).
+[`src/main.rt`](src/main.rt). Current version: **0.6.0** (in development;
+latest published release is v0.5.0).
 
 ![Flowchart rendered by rattle-mermaid](examples/basic.svg)
 
@@ -103,7 +104,9 @@ More flowchart examples: [pipeline](examples/pipeline.svg) ·
 | Markdown batch | Boots Chromium per diagram | `--markdown file.md --out-dir out` renders every fence in one pass (4 diagrams in 0.82 ms, JR-verified) |
 | CI lint | ~1.5 s browser boot | `--check` validates with `line:col` errors in <1 ms |
 | Bangla gitGraph branches | mmdc 12.4.1 fails | Native UTF-8 in all 23 types |
-| CLI flags | `mmdc -i/-o/-t/-b/-w/-H/-s/-c` | Same flags, drop-in compatible (v0.5.0) |
+| CLI flags | `mmdc -i/-o/-t/-b/-w/-H/-s/-c` | Same flags, drop-in compatible |
+| PNG export | Headless Chromium screenshot | Native pure-Rattle rasterizer + PNG encoder (`-o out.png`), no browser |
+| Watch mode | — | `--watch` re-renders on save (250 ms poll, errors keep watching) |
 
 Visual side-by-side: the gallery above is rattle-mermaid output for the
 exact `examples/*.mmd` sources in this repo; render the same files with
@@ -112,6 +115,16 @@ mermaid-cli on your machine. We do not ship mermaid-cli renders, so no
 stale screenshots.
 
 ## Quickstart
+
+### Install (one line, Linux x86-64)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JehadurRE/rattle-mermaid/main/install.sh | sh
+```
+
+Downloads the latest release binary, verifies its SHA-256 against
+`SHA256SUMS.txt`, and installs to `~/.local/bin/rattle-mermaid`
+(`INSTALL_DIR` and `RATTLE_MERMAID_VERSION=v0.5.0` override).
 
 ### Download a prebuilt binary
 
@@ -160,30 +173,42 @@ rattle-mermaid --markdown README.md --out-dir diagrams/
 # mmdc drop-in flags work too:
 rattle-mermaid -i diagram.mmd -o diagram.svg -t dark -b transparent -w 800
 rattle-mermaid --check --markdown README.md   # validate every fence, file line:col
+# Native PNG (no Chromium): -o *.png or --format png; theme, -b, -w/-H,
+# -s and -c all apply. --markdown --format png writes diagram-N.png per fence.
+rattle-mermaid -i diagram.mmd -o diagram.png -s 2
+rattle-mermaid --markdown README.md --out-dir diagrams/ --format png
+# Live reload while editing (Ctrl-C exits cleanly):
+rattle-mermaid -i diagram.mmd -o diagram.svg --watch
+rattle-mermaid -i diagram.mmd -o diagram.png --watch
 ```
 
 ### Cross-platform
 
 - **Linux x86-64**: native static binary from Releases, zero dependencies.
 - **Windows**: run the Linux binary under WSL2, or use Docker below.
-- **macOS / Windows / anywhere**: `docker build -t rattle-mermaid .`
-  (3-line `FROM scratch` Dockerfile packaging the static binary as
-  `./rattle-mermaid`), then
-  `docker run --rm -i rattle-mermaid < diagram.mmd > diagram.svg`.
+- **macOS / Windows / anywhere**: use the GHCR image (published on
+  release tags by `.github/workflows/docker.yml`, packaging the
+  released proved binary in a `FROM scratch` image):
+  `docker run --rm -i ghcr.io/jehadurre/rattle-mermaid < diagram.mmd > diagram.svg`
+  (tags: `latest` and the release version, e.g. `:v0.6.0` once tagged).
+  Or build locally: `docker build -t rattle-mermaid .` with the static
+  binary saved as `./rattle-mermaid`.
 
 | Flag | Meaning |
 |---|---|
 | `FILE` | Mermaid `.mmd` file (default stdin; `-` means stdin) |
 | `-i, --input <FILE>` | Input file (mmdc-compatible) |
-| `-o, --output <FILE>` | Write SVG to FILE instead of stdout |
+| `-o, --output <FILE>` | Write to FILE instead of stdout (`.png` suffix = PNG) |
 | `-t, --theme <NAME>` | default, dark, forest, neutral, github-light, github-dark |
 | `-b, --backgroundColor <C>` | `transparent` or `#hex` background |
-| `-w, --width <PX>` / `-H, --height <PX>` | Explicit SVG size |
-| `-s, --scale <FLOAT>` | Scale SVG width/height |
+| `-w, --width <PX>` / `-H, --height <PX>` | Explicit output size (SVG px / PNG pixels) |
+| `-s, --scale <FLOAT>` | Scale output width/height |
 | `-c, --configFile <JSON>` | Mermaid config: theme, themeVariables, backgroundColor, flowchart.curve |
-| `--transparent` | Omit background rect |
+| `--format <svg\|png>` | Output format (default svg; `-o out.png` implies png) |
+| `--watch` | Re-render on input change; poll 250 ms, timestamped status on stderr, render errors keep watching, Ctrl-C exits 0. Works with `-o out.png` and `--markdown` |
+| `--transparent` | Omit background rect (PNG: transparent pixels) |
 | `--check` | Validate only; exit 1 with `line:col` on error (with `--markdown`, exact file position) |
-| `--markdown <FILE>` | Render every mermaid fence; `--out-dir <DIR>` for output |
+| `--markdown <FILE>` | Render every mermaid fence to `diagram-N.svg` (or `diagram-N.png` with `--format png` / `-o *.png`); `--out-dir <DIR>` for output |
 | `-h, --help` | Print help |
 | `-V, --version` | Print version |
 
@@ -311,6 +336,14 @@ Cold start vs mermaid-cli 12.2.0 (median of 8 runs):
 A 4-diagram `--markdown` batch renders in 0.82 ms in one pass. The 221-node fixture
 is `benchmarks/big221.mmd` (generator: `benchmarks/generate_big221.py`).
 
+v0.6.0 layout/perf work (adjacency lists instead of per-node edge
+rescans and clones, bucketed crossing counts, hash-indexed node
+lookup; SVG output byte-identical on every fixture): measured
+22 Dec 2026 on the build VM, interleaved median of 60 runs,
+`benchmarks/big221.mmd` went from 7.75 ms to 2.67 ms (default build)
+and 4.93 ms to 2.16 ms (`--release`). JR's `--proved` numbers for
+v0.6.0 will replace these at release time.
+
 ```bash
 time (for i in $(seq 1 100); do ./build/rattle-mermaid examples/basic.mmd > /dev/null; done)
 time ./build/rattle-mermaid benchmarks/big221.mmd > /dev/null
@@ -323,7 +356,8 @@ twenty-three diagram types) must render byte-identically to its committed
 `tests/*.svg`, plus regression checks (unsupported types rejected,
 classDef/linkStyle/click, nested subgraphs + subgraph edges, mmdc CLI
 flags, `--check --markdown` positions, pie percentages, UTF-8 in all
-23 types, markers) — 142 checks, 0 FAIL at v0.5.0.
+23 types, markers, PNG export, --watch, install.sh, docker.yml) —
+167 checks, 0 FAIL at v0.6.0.
 
 ```bash
 ./tests/run.sh
@@ -338,8 +372,10 @@ flags, `--check --markdown` positions, pie percentages, UTF-8 in all
 ## Project layout
 
 ```
-src/main.rt                  the whole renderer, 100% Rattle (20,176 lines)
+src/main.rt                  the whole renderer, 100% Rattle
 action.yml                   composite GitHub Action (pinned binary + SHA-256)
+install.sh                   one-line installer (checksum-verified)
+.github/workflows/docker.yml GHCR image publish on release tags
 Dockerfile                   FROM scratch image packaging the static binary
 examples/*.mmd, *.svg        example inputs and their rendered output
 tests/*.mmd, *.svg           golden fixtures (all diagram types)
@@ -363,6 +399,15 @@ AGENTS.md                    notes for coding agents
   very dense diagrams may still cross more edges than dagre.
 - Themes recolor the built-in palette; user classDef/style colours are
   honoured as written.
+- PNG text uses embedded glyph outlines (Latin, Latin-1, common
+  symbols/arrows, Bengali block) with synthetic bold/italic. Bengali
+  gets basic pre-base matra reordering but no conjunct-ligature
+  shaping (virama clusters draw with an explicit halant, no reph).
+  Codepoints outside the embedded set (e.g. emoji) draw as a hollow
+  .notdef box in PNG; SVG output always carries the real text. The
+  handDrawn look's turbulence displacement is not applied in PNG.
+- `--watch` polls the input file's contents every 250 ms (config-file
+  changes are not watched).
 - Default/release builds are unproved; `--proved` builds of v0.3.0
   (JR, 20 Dec 2026) and v0.5.0 (21 Dec 2026) all exited 0 with zero
   proof errors.

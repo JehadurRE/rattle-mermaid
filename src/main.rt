@@ -2749,6 +2749,39 @@ fn adapt_user_text(color: &str, text: &str, light: bool) -> String {
     if light { adapt_light_text(color, text) } else { adapt_dark_text(color, text) }
 }
 
+/// --adapt-user-colors on dark themes also lifts dark-on-dark user
+/// colours: a fill too close to the dark canvas becomes a readable
+/// panel tone and a near-black stroke becomes the theme accent, so
+/// node borders stay visible. Only used when the flag is on; the
+/// no-flag dark output is unchanged.
+fn adapt_dark_lift_fill(fill: &str, panel: &str) -> String {
+    let lum = color_luminance(fill);
+    if fill.eq_ignore_ascii_case("black") || (lum >= 0.0 && lum < 0.18) {
+        panel.to_string()
+    } else {
+        fill.to_string()
+    }
+}
+fn adapt_dark_lift_text(color: &str, text: &str) -> String {
+    // Pure white would be recoloured to the canvas background by
+    // apply_theme's palette-token replacement; pin it to theme text.
+    if color.eq_ignore_ascii_case("#ffffff") || color.eq_ignore_ascii_case("#fff")
+        || color.eq_ignore_ascii_case("white")
+    {
+        text.to_string()
+    } else {
+        color.to_string()
+    }
+}
+fn adapt_dark_lift_stroke(stroke: &str, accent: &str) -> String {
+    let lum = color_luminance(stroke);
+    if stroke.eq_ignore_ascii_case("black") || (lum >= 0.0 && lum < 0.22) {
+        accent.to_string()
+    } else {
+        stroke.to_string()
+    }
+}
+
 /// Bounding box (left, top, right, bottom) of a subgraph: member bounds
 /// + 16px padding (+22 per nesting level below) + a reserved 20px
 /// title header band on top so child nodes never overlap the title.
@@ -2959,6 +2992,11 @@ fn render(d: &Diagram, curve: &str, theme: &str, adapt_user_colors: bool) -> Str
         _ => ("", ""),
     };
     let adapt_light = adapt_user_colors && theme != "dark" && theme != "github-dark";
+    let adapt_dark_lift = adapt_user_colors && (theme == "dark" || theme == "github-dark");
+    let (lift_panel, lift_accent) = match theme {
+        "github-dark" => ("#21262d", "#58a6ff"),
+        _ => ("#343c4f", "#8b9cf9"),
+    };
     // Group boxes pad outward beyond layout bounds; widen viewBox to fit.
     let mut group_boxes: Vec<Option<(f64, f64, f64, f64)>> = Vec::new();
     let (mut view_l, mut view_t) = (0.0f64, 0.0f64);
@@ -3031,11 +3069,16 @@ fn render(d: &Diagram, curve: &str, theme: &str, adapt_user_colors: bool) -> Str
         let g = group_order[go];
         go += 1;
         if let Some((box_l, box_t, box_r, box_b)) = group_boxes[g] {
-            let gfill = adapt_user_fill(&d.groups[g].fill, dark_panel, adapt_light);
+            let mut gfill = adapt_user_fill(&d.groups[g].fill, dark_panel, adapt_light);
+            let mut gstroke = d.groups[g].stroke.clone();
+            if adapt_dark_lift {
+                gfill = adapt_dark_lift_fill(&gfill, lift_panel);
+                gstroke = adapt_dark_lift_stroke(&gstroke, lift_accent);
+            }
             let gstyle = {
                 let mut st = String::new();
                 if !gfill.is_empty() { st.push_str(&format!("fill:{};", esc(&gfill))); }
-                if !d.groups[g].stroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&d.groups[g].stroke))); }
+                if !gstroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&gstroke))); }
                 if !d.groups[g].stroke_width.is_empty() { st.push_str(&format!("stroke-width:{};", esc(&d.groups[g].stroke_width))); }
                 if !d.groups[g].dash.is_empty() { st.push_str(&format!("stroke-dasharray:{};", esc(&d.groups[g].dash))); }
                 if st.is_empty() { String::new() } else { format!(" style=\"{}\"", st) }
@@ -3049,7 +3092,10 @@ fn render(d: &Diagram, curve: &str, theme: &str, adapt_user_colors: bool) -> Str
                 fmt(box_b - box_t)
             ));
             // Title sits in the reserved 20px header band.
-            let gcolor = adapt_user_text(&d.groups[g].color, dark_text, adapt_light);
+            let gcolor = {
+                let c = adapt_user_text(&d.groups[g].color, dark_text, adapt_light);
+                if adapt_dark_lift { adapt_dark_lift_text(&c, dark_text) } else { c }
+            };
             let title_style = if gcolor.is_empty() {
                 String::new()
             } else {
@@ -3118,7 +3164,12 @@ fn render(d: &Diagram, curve: &str, theme: &str, adapt_user_colors: bool) -> Str
         let estyle_owned;
         let estyle: &str = {
             let mut st = String::new();
-            if !edge.stroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&edge.stroke))); }
+            let estroke = if adapt_dark_lift {
+                adapt_dark_lift_stroke(&edge.stroke, lift_accent)
+            } else {
+                edge.stroke.clone()
+            };
+            if !estroke.is_empty() { st.push_str(&format!("stroke:{};", esc(&estroke))); }
             if !edge.stroke_width.is_empty() { st.push_str(&format!("stroke-width:{};", esc(&edge.stroke_width))); }
             if st.is_empty() {
                 ""
@@ -3302,7 +3353,11 @@ fn render(d: &Diagram, curve: &str, theme: &str, adapt_user_colors: bool) -> Str
             }
         }
         if !edge.label.is_empty() {
-            edge_labels.push((edge.label.clone(), label_x, label_y, adapt_user_text(&edge.color, dark_text, adapt_light)));
+            let lcolor = {
+                let c = adapt_user_text(&edge.color, dark_text, adapt_light);
+                if adapt_dark_lift { adapt_dark_lift_text(&c, dark_text) } else { c }
+            };
+            edge_labels.push((edge.label.clone(), label_x, label_y, lcolor));
         }
     }
     // Edge labels with collision avoidance against node boxes and
@@ -3396,6 +3451,11 @@ fn render(d: &Diagram, curve: &str, theme: &str, adapt_user_colors: bool) -> Str
         }
         nfill = adapt_user_fill(&nfill, dark_panel, adapt_light);
         ncolor = adapt_user_text(&ncolor, dark_text, adapt_light);
+        if adapt_dark_lift {
+            nfill = adapt_dark_lift_fill(&nfill, lift_panel);
+            nstroke = adapt_dark_lift_stroke(&nstroke, lift_accent);
+            ncolor = adapt_dark_lift_text(&ncolor, dark_text);
+        }
         let shape_style = {
             let mut st = String::new();
             if !nfill.is_empty() { st.push_str(&format!("fill:{};", esc(&nfill))); }
@@ -21114,6 +21174,64 @@ fn vn_spec(rest: &str) -> (String, String, f64) {
     (nv_unquote(&id_part), label, size)
 }
 
+/// Centroid of the exclusive lens of `members`: points inside every
+/// member circle and outside every other set, sampled on a fixed
+/// grid so the result is deterministic. None when the exclusive
+/// region is empty (fully covered by another set).
+fn vn_exclusive_centroid(
+    centres: &Vec<(f64, f64)>,
+    radii: &Vec<f64>,
+    members: &Vec<usize>,
+) -> Option<(f64, f64)> {
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &m in members.iter() {
+        min_x = min_x.min(centres[m].0 - radii[m]);
+        max_x = max_x.max(centres[m].0 + radii[m]);
+        min_y = min_y.min(centres[m].1 - radii[m]);
+        max_y = max_y.max(centres[m].1 + radii[m]);
+    }
+    let (mut sx, mut sy, mut count) = (0.0f64, 0.0f64, 0usize);
+    let mut y = min_y;
+    while y <= max_y {
+        let mut x = min_x;
+        while x <= max_x {
+            let mut inside = true;
+            let mut i = 0usize;
+            while i < centres.len() {
+                let dx = x - centres[i].0;
+                let dy = y - centres[i].1;
+                let d2 = dx * dx + dy * dy;
+                if members.contains(&i) {
+                    let r = radii[i] - 3.0;
+                    if d2 > r * r {
+                        inside = false;
+                        break;
+                    }
+                } else {
+                    let r = radii[i] + 3.0;
+                    if d2 < r * r {
+                        inside = false;
+                        break;
+                    }
+                }
+                i += 1;
+            }
+            if inside {
+                sx += x;
+                sy += y;
+                count += 1;
+            }
+            x += 4.0;
+        }
+        y += 4.0;
+    }
+    if count == 0 {
+        None
+    } else {
+        Some((sx / count as f64, sy / count as f64))
+    }
+}
+
 pub fn render_venn(source: &str) -> Result<String, String> {
     let mut title = nv_front_title(source);
     // (id, label, size)
@@ -21278,21 +21396,37 @@ pub fn render_venn(source: &str) -> Result<String, String> {
         ));
         i2 += 1;
     }
-    // Union labels at the centroid of member centres.
+    // Union labels at the centroid of member centres. Pairwise
+    // labels in a 3+ set diagram are nudged outward toward the
+    // centroid of the exclusive 2-circle lens, so they sit cleanly
+    // inside their lens instead of touching the third circle.
     for (ids, label, size) in unions.iter() {
         let key = ids.join(",");
         let (mut sx, mut sy, mut found) = (0.0f64, 0.0f64, 0usize);
+        let mut members: Vec<usize> = Vec::new();
         for id in ids.iter() {
             if let Some(idx) = sets.iter().position(|s| &s.0 == id) {
                 sx += centres[idx].0 + ox;
                 sy += centres[idx].1 + oy;
                 found += 1;
+                members.push(idx);
             }
         }
         if found == 0 {
             continue;
         }
-        let (cx, cy) = (sx / found as f64, sy / found as f64 + if found >= 3 { 18.0 } else { -8.0 });
+        let (mx, my) = (sx / found as f64, sy / found as f64);
+        let (cx, cy) = if found == 2 && n >= 3 {
+            match vn_exclusive_centroid(&centres, &radii, &members) {
+                Some((ex, ey)) => (
+                    mx * 0.35 + (ex + ox) * 0.65,
+                    my * 0.35 + (ey + oy) * 0.65,
+                ),
+                None => (mx, my - 8.0),
+            }
+        } else {
+            (mx, my + if found >= 3 { 18.0 } else { -8.0 })
+        };
         label_pos.push((key.clone(), cx, cy));
         let text = if !label.is_empty() {
             label.clone()
@@ -23418,19 +23552,25 @@ fn png_symbol_glyph(cp: u32) -> Option<(f64, Vec<Vec<(f64, f64)>>)> {
                 png_poly_circle(0.40, 0.19, 0.045, 0.045, 12),
             ]
         }
-        // rocket
-        0x1f680 => vec![
-            vec![
-                (0.40, 0.80), (0.52, 0.62), (0.54, 0.34), (0.68, 0.16),
-                (0.54, 0.18), (0.52, 0.08), (0.28, 0.08), (0.26, 0.18),
-                (0.12, 0.16), (0.26, 0.34), (0.28, 0.62),
-            ],
-            {
-                let mut hole = png_poly_circle(0.40, 0.50, 0.08, 0.08, 16);
-                hole.reverse();
-                hole
-            },
-        ],
+        // rocket: full-height body, big window hole, fin slits, flame
+        0x1f680 => {
+            let mut out = vec![vec![
+                (0.02, 0.08), (0.20, 0.14), (0.22, 0.16), (0.58, 0.16),
+                (0.60, 0.14), (0.78, 0.08), (0.59, 0.34), (0.57, 0.62),
+                (0.40, 0.84), (0.23, 0.62), (0.21, 0.34),
+            ]];
+            let mut hole = png_poly_circle(0.40, 0.52, 0.105, 0.105, 20);
+            hole.reverse();
+            out.push(hole);
+            let mut slit_l = vec![(0.24, 0.20), (0.30, 0.20), (0.25, 0.36)];
+            slit_l.reverse();
+            out.push(slit_l);
+            let mut slit_r = vec![(0.50, 0.20), (0.56, 0.20), (0.55, 0.36)];
+            slit_r.reverse();
+            out.push(slit_r);
+            out.push(vec![(0.30, 0.14), (0.50, 0.14), (0.40, 0.0)]);
+            out
+        }
         // light bulb
         0x1f4a1 => vec![
             png_poly_circle(0.40, 0.48, 0.28, 0.30, 24),
@@ -23622,6 +23762,104 @@ fn png_symbol_glyph(cp: u32) -> Option<(f64, Vec<Vec<(f64, f64)>>)> {
             (0.48, 0.80), (0.20, 0.36), (0.38, 0.36), (0.30, 0.04),
             (0.62, 0.48), (0.44, 0.48),
         ]],
+        // package: isometric box with seam lines and a label
+        0x1f4e6 => {
+            let mut out = vec![vec![
+                (0.06, 0.20), (0.40, 0.02), (0.74, 0.20), (0.74, 0.62),
+                (0.40, 0.80), (0.06, 0.62),
+            ]];
+            let mut seam_l = vec![(0.06, 0.56), (0.40, 0.38), (0.40, 0.44), (0.06, 0.62)];
+            seam_l.reverse();
+            out.push(seam_l);
+            let mut seam_r = vec![(0.40, 0.38), (0.74, 0.56), (0.74, 0.62), (0.40, 0.44)];
+            seam_r.reverse();
+            out.push(seam_r);
+            let mut seam_c = png_poly_rect(0.385, 0.02, 0.03, 0.36);
+            seam_c.reverse();
+            out.push(seam_c);
+            let mut label = png_poly_rect(0.50, 0.16, 0.15, 0.11);
+            label.reverse();
+            out.push(label);
+            out
+        }
+        // file cabinet: three drawers with handles
+        0x1f5c4 => {
+            let mut out = vec![png_poly_rect(0.14, 0.04, 0.52, 0.74)];
+            let mut row = 0usize;
+            while row < 3 {
+                let y = 0.12 + row as f64 * 0.22;
+                let mut drawer = png_poly_rect(0.20, y, 0.40, 0.16);
+                drawer.reverse();
+                out.push(drawer);
+                out.push(png_poly_rect(0.33, y + 0.06, 0.14, 0.04));
+                row += 1;
+            }
+            out
+        }
+        // bug: body, head, six legs, antennae, wing split and spots
+        0x1f41b => {
+            let mut out = vec![
+                png_poly_circle(0.40, 0.34, 0.19, 0.27, 28),
+                png_poly_circle(0.40, 0.68, 0.13, 0.13, 24),
+                vec![(0.05, 0.52), (0.24, 0.44), (0.24, 0.54), (0.05, 0.60)],
+                vec![(0.03, 0.32), (0.21, 0.32), (0.21, 0.40), (0.03, 0.40)],
+                vec![(0.05, 0.12), (0.24, 0.20), (0.24, 0.28), (0.05, 0.20)],
+                vec![(0.56, 0.44), (0.75, 0.52), (0.75, 0.60), (0.56, 0.54)],
+                vec![(0.59, 0.32), (0.77, 0.32), (0.77, 0.40), (0.59, 0.40)],
+                vec![(0.56, 0.20), (0.75, 0.12), (0.75, 0.20), (0.56, 0.28)],
+                vec![(0.18, 0.80), (0.32, 0.72), (0.36, 0.76), (0.22, 0.84)],
+                vec![(0.48, 0.72), (0.62, 0.80), (0.58, 0.84), (0.44, 0.76)],
+            ];
+            let mut split = png_poly_rect(0.39, 0.10, 0.02, 0.48);
+            split.reverse();
+            out.push(split);
+            for (sx, sy) in [(0.31, 0.42), (0.49, 0.42), (0.31, 0.22), (0.49, 0.22)] {
+                let mut spot = png_poly_circle(sx, sy, 0.035, 0.035, 14);
+                spot.reverse();
+                out.push(spot);
+            }
+            for ex in [0.35, 0.45] {
+                let mut eye = png_poly_circle(ex, 0.70, 0.025, 0.025, 12);
+                eye.reverse();
+                out.push(eye);
+            }
+            out
+        }
+        // cloud
+        0x2601 => vec![
+            png_poly_rect(0.10, 0.12, 0.60, 0.24),
+            png_poly_circle(0.26, 0.36, 0.18, 0.18, 24),
+            png_poly_circle(0.46, 0.50, 0.26, 0.26, 28),
+            png_poly_circle(0.63, 0.34, 0.17, 0.17, 24),
+        ],
+        // globe with meridians: ring, meridian ellipse, latitude bars
+        0x1f310 => {
+            let mut out = png_poly_ring(0.40, 0.40, 0.37, 0.30);
+            out.push(png_poly_circle(0.40, 0.40, 0.17, 0.29, 28));
+            let mut meridian = png_poly_circle(0.40, 0.40, 0.105, 0.29, 28);
+            meridian.reverse();
+            out.push(meridian);
+            out.push(png_poly_rect(0.08, 0.3775, 0.64, 0.045));
+            out.push(png_poly_rect(0.14, 0.18, 0.52, 0.045));
+            out.push(png_poly_rect(0.14, 0.575, 0.52, 0.045));
+            out
+        }
+        // bust in silhouette
+        0x1f464 => vec![
+            png_poly_circle(0.40, 0.56, 0.18, 0.18, 28),
+            vec![
+                (0.08, 0.04), (0.72, 0.04), (0.70, 0.22), (0.56, 0.34),
+                (0.24, 0.34), (0.10, 0.22),
+            ],
+        ],
+        // key: ring, diagonal shaft, two teeth
+        0x1f511 => {
+            let mut out = png_poly_ring(0.27, 0.54, 0.21, 0.115);
+            out.push(vec![(0.36, 0.40), (0.68, 0.08), (0.76, 0.16), (0.44, 0.48)]);
+            out.push(vec![(0.58, 0.18), (0.50, 0.10), (0.58, 0.02), (0.66, 0.10)]);
+            out.push(vec![(0.48, 0.28), (0.41, 0.21), (0.48, 0.14), (0.55, 0.21)]);
+            out
+        }
         _ => return None,
     };
     Some((adv, contours))

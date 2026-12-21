@@ -15,8 +15,8 @@
 <text class="vn-label" x="86.1" y="329.3">Backend</text>
 <circle class="vn-set" cx="305.5" cy="301.8" r="91.4" fill="#86efac" fill-opacity="0.45" stroke="#16a34a" />
 <text class="vn-label" x="346.7" y="325.6">Design</text>
-<text class="vn-union-label" x="176.5" y="237.9">Full-stack</text>
-<text class="vn-union-label" x="262.5" y="237.9">UX engineering</text>
+<text class="vn-union-label" x="170" y="246.8">Full-stack</text>
+<text class="vn-union-label" x="272.6" y="250.1">UX engineering</text>
 <text class="vn-union-label" x="219.5" y="282.5">Core team</text>
 <text class="vn-text" x="219.5" y="148.6">React</text>
 <text class="vn-text" x="86.1" y="349.3">APIs</text>

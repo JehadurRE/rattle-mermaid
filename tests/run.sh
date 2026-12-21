@@ -646,6 +646,41 @@ if printf '%s' "$adapt_src" | ./build/rattle-mermaid -c /tmp/rm-adapt.json > /de
 elif grep -q 'must be a boolean' /tmp/rm-err.txt; then echo "ok   adapt config non-boolean rejected"
 else echo "FAIL adapt config error unclear"; fail=1; fi
 
+# v0.7.0 QA: --adapt-user-colors on dark themes lifts dark-on-dark
+# user fills/strokes; without the flag dark output is unchanged.
+adapt_dark_src='flowchart LR
+ A[Dark] --> B[Black]
+ classDef d1 fill:#111827,stroke:#1f2937,color:#f9fafb
+ classDef d2 fill:#000000,stroke:#111111,color:#ffffff
+ class A d1
+ class B d2
+'
+printf '%s' "$adapt_dark_src" | ./build/rattle-mermaid -t dark | grep -q 'fill:#111827;stroke:#1f2937' && echo "ok   adapt dark no-flag unchanged"
+printf '%s' "$adapt_dark_src" | ./build/rattle-mermaid -t dark --adapt-user-colors > /tmp/rm-adapt-dark.svg
+if grep -q 'fill:#343c4f;stroke:#8b9cf9' /tmp/rm-adapt-dark.svg && ! grep -q 'fill:#111827' /tmp/rm-adapt-dark.svg && ! grep -q 'fill:#000000' /tmp/rm-adapt-dark.svg; then
+    echo "ok   adapt dark flag lifts dark-on-dark"
+else echo "FAIL adapt dark flag did not lift dark-on-dark"; fail=1; fi
+printf '%s' "$adapt_dark_src" | ./build/rattle-mermaid -t github-dark --adapt-user-colors | grep -q 'fill:#21262d;stroke:#58a6ff' && echo "ok   adapt github-dark flag lifts dark-on-dark"
+printf '%s' "$adapt_dark_src" | ./build/rattle-mermaid -t dark --format png > /tmp/rm-adapt-dark.png
+printf '%s' "$adapt_dark_src" | ./build/rattle-mermaid -t dark --adapt-user-colors --format png > /tmp/rm-adapt-dark-flag.png
+if cmp -s /tmp/rm-adapt-dark.png /tmp/rm-adapt-dark-flag.png; then
+    echo "FAIL adapt dark png identical with flag"; fail=1
+else echo "ok   adapt dark png changes with flag"; fi
+
+# v0.7.0 QA: pairwise venn union label nudged into its exclusive lens.
+./build/rattle-mermaid tests/venn.mmd | grep -q 'vn-union-label" x="272.6" y="250.1">UX engineering' && echo "ok   venn pairwise label in exclusive lens"
+
+# v0.7.0 QA: dev-diagram emoji glyphs are not .notdef boxes.
+printf 'flowchart LR\n A[🛸] --> B[x]\n' | ./build/rattle-mermaid --format png > /tmp/rm-notdef1.png
+emoji_ok=1
+for e in 📦 🗄️ 🐛 🚀 ☁️ 🌐 👤 🔑 🔥 ⚙️ 📄 📁; do
+    printf 'flowchart LR\n A[%s] --> B[x]\n' "$e" | ./build/rattle-mermaid --format png > /tmp/rm-emoji1.png
+    if cmp -s /tmp/rm-emoji1.png /tmp/rm-notdef1.png; then
+        echo "FAIL png emoji $e identical to .notdef"; emoji_ok=0; fail=1
+    fi
+done
+[ "$emoji_ok" = 1 ] && echo "ok   png dev emoji glyphs"
+
 # v0.7.0 PNG: Bengali conjunct shaping, emoji glyphs, handDrawn wobble.
 printf 'flowchart LR\n A[ক্ষ জ্ঞ] --> B[কর্ম]\n' | ./build/rattle-mermaid --format png > /tmp/rm-conj.png
 printf 'flowchart LR\n A[ক্‌ষ জ্‌ঞ] --> B[কর্‌ম]\n' | ./build/rattle-mermaid --format png > /tmp/rm-halant.png

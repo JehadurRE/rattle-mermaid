@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1049.2 590" width="100%" height="100%" role="img">
+<title>Blurry Photo</title>
+<style>
+.ik-spine{stroke:#334155;stroke-width:2.4;fill:none}
+.ik-bone{stroke:#64748b;stroke-width:1.8;fill:none}
+.ik-branch{stroke:#94a3b8;stroke-width:1.2;fill:none}
+.ik-head{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.8}
+.ik-head-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.ik-cat{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;font-weight:700;fill:#1e1b4b;dominant-baseline:central}
+.ik-cause{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#334155;text-anchor:end;dominant-baseline:central}
+</style>
+<rect x="0" y="0" width="1049.2" height="590" fill="#ffffff"/>
+<path class="ik-spine" d="M 50 295 L 880 295"/>
+<polygon points="880,295 866,289 866,301" fill="#334155"/>
+<path class="ik-bone" d="M 256.8 295 L 160.8 65"/>
+<text class="ik-cat" x="154.8" y="47" text-anchor="middle">Process</text>
+<path class="ik-branch" d="M 224.8 218.3 L 184.8 218.3"/>
+<text class="ik-cause" x="178.8" y="218.3">Out of focus</text>
+<path class="ik-branch" d="M 192.8 141.7 L 152.8 141.7"/>
+<text class="ik-cause" x="146.8" y="141.7">Shutter speed too slow</text>
+<path class="ik-bone" d="M 446.8 295 L 350.8 525"/>
+<text class="ik-cat" x="344.8" y="543" text-anchor="middle">Equipment</text>
+<path class="ik-branch" d="M 427.6 341 L 387.6 341"/>
+<text class="ik-cause" x="381.6" y="341">LENS</text>
+<path class="ik-branch" d="M 408.4 387 L 346.4 387"/>
+<text class="ik-cause" x="340.4" y="387">Inappropriate lens</text>
+<path class="ik-branch" d="M 389.2 433 L 327.2 433"/>
+<text class="ik-cause" x="321.2" y="433">Dirty lens</text>
+<path class="ik-branch" d="M 370 479 L 330 479"/>
+<text class="ik-cause" x="324" y="479">Sensor noise</text>
+<path class="ik-bone" d="M 636.8 295 L 540.8 65"/>
+<text class="ik-cat" x="534.8" y="47" text-anchor="middle">Environment</text>
+<path class="ik-branch" d="M 604.8 218.3 L 564.8 218.3"/>
+<text class="ik-cause" x="558.8" y="218.3">Too dark</text>
+<path class="ik-branch" d="M 572.8 141.7 L 532.8 141.7"/>
+<text class="ik-cause" x="526.8" y="141.7">Subject moving</text>
+<path class="ik-bone" d="M 826.8 295 L 730.8 525"/>
+<text class="ik-cat" x="724.8" y="543" text-anchor="middle">People</text>
+<path class="ik-branch" d="M 794.8 371.7 L 754.8 371.7"/>
+<text class="ik-cause" x="748.8" y="371.7">Hand shake</text>
+<path class="ik-branch" d="M 762.8 448.3 L 722.8 448.3"/>
+<text class="ik-cause" x="716.8" y="448.3">Wrong settings</text>
+<rect class="ik-head" x="880" y="263" width="139.2" height="64" rx="10"/>
+<text class="ik-head-label" x="949.6" y="295">Blurry Photo</text>
+</svg>

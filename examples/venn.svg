@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 424.9 435.3" width="100%" height="100%" role="img">
+<title>Team overlap</title>
+<style>
+.vn-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:18px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.vn-set{stroke-width:1.8}
+.vn-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.vn-union-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.vn-text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+</style>
+<rect x="0" y="0" width="424.9" height="435.3" fill="#ffffff"/>
+<text class="vn-title" x="212.5" y="28">Team overlap</text>
+<circle class="vn-set" cx="219.5" cy="190" r="118" fill="#93c5fd" fill-opacity="0.45" stroke="#2563eb" />
+<text class="vn-label" x="219.5" y="128.6">Frontend</text>
+<circle class="vn-set" cx="133.5" cy="301.8" r="105.5" fill="#fca5a5" fill-opacity="0.45" stroke="#dc2626" />
+<text class="vn-label" x="86.1" y="329.3">Backend</text>
+<circle class="vn-set" cx="305.5" cy="301.8" r="91.4" fill="#86efac" fill-opacity="0.45" stroke="#16a34a" />
+<text class="vn-label" x="346.7" y="325.6">Design</text>
+<text class="vn-union-label" x="176.5" y="237.9">Full-stack</text>
+<text class="vn-union-label" x="262.5" y="237.9">UX engineering</text>
+<text class="vn-union-label" x="219.5" y="282.5">Core team</text>
+<text class="vn-text" x="219.5" y="148.6">React</text>
+<text class="vn-text" x="86.1" y="349.3">APIs</text>
+</svg>

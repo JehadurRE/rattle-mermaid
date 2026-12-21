@@ -40,7 +40,7 @@ done
 echo 'flowchart LR
     A --> B' | ./build/rattle-mermaid | grep -q '<svg' && echo "ok   stdin"
 ./build/rattle-mermaid --help | grep -q 'USAGE' && echo "ok   --help"
-./build/rattle-mermaid --version | grep -q '0.6.0' && echo "ok   --version"
+./build/rattle-mermaid --version | grep -q '0.7.0' && echo "ok   --version"
 
 # Regression: unsupported diagram types are rejected, non-zero, clear stderr
 if printf 'notARealDiagram\n    title Reach\n' | ./build/rattle-mermaid > /dev/null 2>/tmp/rm-err.txt; then
@@ -52,7 +52,7 @@ else
     echo "FAIL unsupported error message unclear"
     fail=1
 fi
-for kind in sequenceDiagram classDiagram stateDiagram-v2 erDiagram pie gantt gitGraph mindmap timeline journey quadrantChart xychart-beta sankey-beta kanban block-beta C4Context requirementDiagram packet-beta architecture-beta radar-beta treemap-beta zenuml; do
+for kind in sequenceDiagram classDiagram stateDiagram-v2 erDiagram pie gantt gitGraph mindmap timeline journey quadrantChart xychart-beta sankey-beta kanban block-beta C4Context requirementDiagram packet-beta architecture-beta radar-beta treemap-beta zenuml venn-beta ishikawa-beta treeView-beta wardley-beta; do
     if printf '%s\n' "$kind" | ./build/rattle-mermaid > /dev/null 2>&1; then
         : # header-only may render or error; dispatch must not say unsupported
     fi
@@ -421,7 +421,7 @@ else echo "FAIL png too small ($png_bytes bytes)"; fail=1; fi
 # Deterministic: same input, byte-identical PNG.
 ./build/rattle-mermaid -i examples/basic.mmd -o /tmp/rm-basic2.png
 cmp -s /tmp/rm-basic.png /tmp/rm-basic2.png && echo "ok   png determinism" || { echo "FAIL png determinism"; fail=1; }
-# Every example renders to a valid PNG (all 23 types covered).
+# Every example renders to a valid PNG (all 27 types covered).
 png_all=1
 for ex in examples/*.mmd; do
     if ! ./build/rattle-mermaid -i "$ex" -o /tmp/rm-ex.png \
@@ -533,7 +533,7 @@ cp build/rattle-mermaid "$fake_rel/rattle-mermaid-v9.9.9-x86_64-linux"
 install_dir=$(mktemp -d)
 if INSTALL_DIR="$install_dir/bin" RATTLE_MERMAID_VERSION=9.9.9 \
     RATTLE_MERMAID_BASE_URL="file://$fake_rel" sh install.sh > /dev/null 2>&1 \
-    && "$install_dir/bin/rattle-mermaid" --version | grep -q '0.6.0'; then
+    && "$install_dir/bin/rattle-mermaid" --version | grep -q '0.7.0'; then
     echo "ok   install.sh installs verified binary"
 else echo "FAIL install.sh install"; fail=1; fi
 printf '0000000000000000000000000000000000000000000000000000000000000000  rattle-mermaid-v9.9.9-x86_64-linux\n' \
@@ -558,6 +558,154 @@ if command -v python3 >/dev/null 2>&1 \
 else
     echo "ok   docker.yml valid YAML (skipped: no python3/yaml)"
 fi
+
+
+
+# v0.7.0 new diagram types + Bangla
+grep -q 'Full-stack' tests/venn.svg && grep -q 'Core team' tests/venn.svg && echo "ok   venn-beta"
+grep -q 'Blurry Photo' tests/ishikawa.svg && grep -q 'Dirty lens' tests/ishikawa.svg && echo "ok   ishikawa-beta"
+grep -q 'App.tsx' tests/treeview.svg && grep -q 'main component' tests/treeview.svg && echo "ok   treeView-beta"
+grep -q 'Cup of Tea' tests/wardley.svg && grep -q 'Genesis' tests/wardley.svg && echo "ok   wardley-beta"
+utf8_check venn 'venn-beta
+  set A["সামনে"]:10
+  set B["পেছনে"]:8
+  union A,B["দুটোই"]:3
+' সামনে পেছনে দুটোই
+utf8_check ishikawa 'ishikawa-beta
+    ঝাপসা ছবি
+    যন্ত্র
+        লেন্স নোংরা
+' 'ঝাপসা ছবি' 'লেন্স নোংরা'
+utf8_check treeview 'treeView-beta
+    প্রকল্প/
+        মূল.js ## শুরু
+' প্রকল্প মূল.js শুরু
+utf8_check wardley 'wardley-beta
+component চা [0.7, 0.6]
+component পানি [0.5, 0.9]
+চা -> পানি
+' চা পানি
+
+# v0.7.0 Sugiyama: dummy-node waypoint routing in class/state/ER,
+# adaptive sweeps on the dense fixture (adjacent-layer crossings
+# counted from rendered node positions; v0.6.0 scored 245 here).
+printf 'classDiagram\n A --> B\n B --> C\n A --> C\n' | ./build/rattle-mermaid | grep -qE 'd="M [0-9.]+ [0-9.]+ L [0-9.]+ [0-9.]+ L ' && echo "ok   class dummy waypoint"
+printf 'stateDiagram-v2\n [*] --> A\n A --> B\n B --> C\n A --> C\n' | ./build/rattle-mermaid | grep -qE 'class="st-edge" d="M [0-9.]+ [0-9.]+ L [0-9.]+ [0-9.]+ L ' && echo "ok   state dummy waypoint"
+printf 'erDiagram\n A ||--o{ B : ab\n B ||--o{ C : bc\n A ||--o{ C : ac\n' | ./build/rattle-mermaid | grep -qE 'class="er-rel" d="M [0-9.]+ [0-9.]+ L [0-9.]+ [0-9.]+ L ' && echo "ok   er dummy waypoint"
+if command -v python3 >/dev/null 2>&1; then
+    dense_crossings=$(./build/rattle-mermaid tests/dense.mmd | python3 -c '
+import sys, re, itertools
+svg = sys.stdin.read()
+pos = {}
+for m in re.finditer(r"<text class=\"node-label\" x=\"([\d.]+)\" y=\"([\d.]+)\">(L\dN\d+)</text>", svg):
+    pos[m.group(3)] = float(m.group(1))
+layers = {}
+for k, x in pos.items():
+    layers.setdefault(k[1], []).append((x, k))
+rank = {}
+for v in layers.values():
+    for i, (x, k) in enumerate(sorted(v)):
+        rank[k] = i
+edges = []
+for line in open("tests/dense.mmd"):
+    m = re.search(r"(L\dN\d+) --> (L\dN\d+)", line)
+    if m:
+        edges.append((m.group(1), m.group(2)))
+c = 0
+for (a, b), (d, e) in itertools.combinations(edges, 2):
+    if a[1] == d[1] and b[1] == e[1] and a != d and b != e \
+            and (rank[a] - rank[d]) * (rank[b] - rank[e]) < 0:
+        c += 1
+print(c)
+')
+    if [ "$dense_crossings" -le 215 ]; then
+        echo "ok   dense crossings $dense_crossings (v0.6.0: 245)"
+    else
+        echo "FAIL dense crossings $dense_crossings > 215"; fail=1
+    fi
+else
+    echo "ok   dense crossings (skipped: no python3)"
+fi
+
+# v0.7.0 --adapt-user-colors: default honours user colours exactly,
+# flag/config adapt them in light themes too.
+adapt_src='flowchart LR
+ A[Hi] --> B
+ classDef dark fill:#111111,color:#ffffff
+ class A dark
+'
+printf '%s' "$adapt_src" | ./build/rattle-mermaid | grep -q 'fill:#111111' && echo "ok   adapt default honours user fill"
+printf '%s' "$adapt_src" | ./build/rattle-mermaid --adapt-user-colors | grep -q 'fill:#eef2ff' && echo "ok   adapt flag light theme"
+printf '{"adaptUserColors":true}' > /tmp/rm-adapt.json
+printf '%s' "$adapt_src" | ./build/rattle-mermaid -c /tmp/rm-adapt.json | grep -q 'fill:#eef2ff' && echo "ok   adapt config true"
+printf '{"adaptUserColors":false}' > /tmp/rm-adapt.json
+printf '%s' "$adapt_src" | ./build/rattle-mermaid -c /tmp/rm-adapt.json | grep -q 'fill:#111111' && echo "ok   adapt config false"
+printf '{"adaptUserColors":"yes"}' > /tmp/rm-adapt.json
+if printf '%s' "$adapt_src" | ./build/rattle-mermaid -c /tmp/rm-adapt.json > /dev/null 2>/tmp/rm-err.txt; then
+    echo "FAIL adapt config non-boolean accepted"; fail=1
+elif grep -q 'must be a boolean' /tmp/rm-err.txt; then echo "ok   adapt config non-boolean rejected"
+else echo "FAIL adapt config error unclear"; fail=1; fi
+
+# v0.7.0 PNG: Bengali conjunct shaping, emoji glyphs, handDrawn wobble.
+printf 'flowchart LR\n A[ক্ষ জ্ঞ] --> B[কর্ম]\n' | ./build/rattle-mermaid --format png > /tmp/rm-conj.png
+printf 'flowchart LR\n A[ক্‌ষ জ্‌ঞ] --> B[কর্‌ম]\n' | ./build/rattle-mermaid --format png > /tmp/rm-halant.png
+if cmp -s /tmp/rm-conj.png /tmp/rm-halant.png; then
+    echo "FAIL png conjunct identical to explicit halant"; fail=1
+else echo "ok   png Bengali conjunct shaping"; fi
+printf 'flowchart LR\n A[ক্রম বাক্য] --> B[স্ত্রী]\n' | ./build/rattle-mermaid --format png > /tmp/rm-phala.png
+printf 'flowchart LR\n A[ক্‌রম বাক্‌য] --> B[স্‌ত্রী]\n' | ./build/rattle-mermaid --format png > /tmp/rm-phala2.png
+if cmp -s /tmp/rm-phala.png /tmp/rm-phala2.png; then
+    echo "FAIL png phala identical to explicit halant"; fail=1
+else echo "ok   png ra/ya-phala shaping"; fi
+printf 'flowchart LR\n A[⭐ ❤️ 🔥 ✅] --> B[🚀 💡 🔒 ⚙️]\n' | ./build/rattle-mermaid --format png > /tmp/rm-emoji.png
+printf 'flowchart LR\n A[🛸 🛸 🛸 🛸] --> B[🛸 🛸 🛸 🛸]\n' | ./build/rattle-mermaid --format png > /tmp/rm-notdef.png
+if cmp -s /tmp/rm-emoji.png /tmp/rm-notdef.png; then
+    echo "FAIL png emoji identical to .notdef"; fail=1
+else echo "ok   png emoji glyphs"; fi
+printf '%%%%{init: {"look":"handDrawn"}}%%%%\nflowchart LR\n A[Hello] --> B[World]\n' | ./build/rattle-mermaid --format png > /tmp/rm-hand.png
+printf '%%%%{init: {"look":"handDrawn"}}%%%%\nflowchart LR\n A[Hello] --> B[World]\n' | ./build/rattle-mermaid --format png > /tmp/rm-hand2.png
+printf 'flowchart LR\n A[Hello] --> B[World]\n' | ./build/rattle-mermaid --format png > /tmp/rm-plain.png
+if cmp -s /tmp/rm-hand.png /tmp/rm-plain.png; then
+    echo "FAIL png handDrawn identical to plain"; fail=1
+elif cmp -s /tmp/rm-hand.png /tmp/rm-hand2.png; then
+    echo "ok   png handDrawn wobble deterministic"
+else echo "FAIL png handDrawn not deterministic"; fail=1; fi
+
+# v0.7.0 --watch also watches the -c config file.
+watch_dir=$(mktemp -d)
+printf 'flowchart LR\n A --> B\n' > "$watch_dir/in.mmd"
+printf '{"theme":"forest"}' > "$watch_dir/config.json"
+./build/rattle-mermaid -i "$watch_dir/in.mmd" -o "$watch_dir/out.svg" -c "$watch_dir/config.json" --watch \
+    2> "$watch_dir/log.txt" &
+watch_pid=$!
+watch_wait_file() {
+    n=0
+    while [ $n -lt 40 ]; do
+        if [ -f "$watch_dir/out.svg" ] && grep -q "$1" "$watch_dir/out.svg"; then
+            return 0
+        fi
+        sleep 0.1
+        n=$((n + 1))
+    done
+    return 1
+}
+if watch_wait_file 'f4fbf4'; then echo "ok   watch config initial theme"; else
+    echo "FAIL watch config initial theme"; fail=1; fi
+printf '{"theme":"dark"}' > "$watch_dir/config.json"
+if watch_wait_file '1f2430'; then echo "ok   watch config change re-renders"; else
+    echo "FAIL watch config change re-renders"; fail=1; fi
+printf '{"theme":' > "$watch_dir/config.json"
+sleep 0.6
+if kill -0 "$watch_pid" 2>/dev/null && grep -q 'keeping previous config' "$watch_dir/log.txt"; then
+    echo "ok   watch broken config keeps watching"
+else echo "FAIL watch broken config"; fail=1; fi
+printf '{"theme":"forest"}' > "$watch_dir/config.json"
+if watch_wait_file 'f4fbf4'; then echo "ok   watch config recovers"; else
+    echo "FAIL watch config recovers"; fail=1; fi
+kill -INT "$watch_pid"
+if wait "$watch_pid"; then echo "ok   watch config SIGINT exits 0"; else
+    echo "FAIL watch config SIGINT exit code $?"; fail=1; fi
+rm -rf "$watch_dir"
 
 
 # Benchmark fixture renders

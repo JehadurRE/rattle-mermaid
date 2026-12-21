@@ -1,0 +1,14 @@
+wardley-beta
+title Tea Shop Value Chain
+size [1100, 600]
+anchor Business [0.95, 0.63]
+component Cup of Tea [0.79, 0.61] label [19, -4]
+component Kettle [0.43, 0.35] (inertia)
+component Tea [0.63, 0.81] (buy)
+component Water [0.55, 0.90]
+Business -> Cup of Tea
+Cup of Tea -> Tea
+Cup of Tea -> Kettle
+Kettle -> Water
+evolve Kettle 0.62
+note "Standardising power allows Kettles to evolve faster" [0.30, 0.49]

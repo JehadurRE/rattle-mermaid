@@ -5,20 +5,21 @@
 
 use std::io::{Read, Write};
 
-const USAGE: &str = "rattle-mermaid 0.6.0 — Mermaid diagrams to SVG/PNG, in 100% Rattle
+const USAGE: &str = "rattle-mermaid 0.7.0 — Mermaid diagrams to SVG/PNG, in 100% Rattle
 
 USAGE:
     rattle-mermaid [OPTIONS] [FILE]
 
 ARGS:
     FILE            Mermaid .mmd file to render (default: stdin; '-' means stdin)
-                    Types (23): flowchart/graph, sequenceDiagram, classDiagram,
+                    Types (27): flowchart/graph, sequenceDiagram, classDiagram,
                     stateDiagram(-v2), erDiagram, pie, gantt, gitGraph,
                     mindmap, timeline, journey, quadrantChart, xychart-beta,
                     sankey-beta, kanban, block-beta, C4Context (+Container/
                     Component/Dynamic/Deployment), requirementDiagram,
                     packet-beta, architecture-beta, radar-beta,
-                    treemap-beta, zenuml
+                    treemap-beta, zenuml, venn-beta, ishikawa-beta,
+                    treeView-beta, wardley-beta
 
 OPTIONS:
     -i, --input <FILE>    Input .mmd file (mmdc-compatible; '-' = stdin)
@@ -32,8 +33,12 @@ OPTIONS:
                           backgroundColor, flowchart.curve (mmdc)
         --format <FMT>    Output format: svg (default) or png (native
                           rasterizer, no Chromium; -o out.png implies png)
-        --watch           Re-render on input change (poll 250ms, Ctrl-C
-                          exits 0; render errors keep watching)
+        --watch           Re-render on input or -c config change (poll
+                          250ms, Ctrl-C exits 0; errors keep watching)
+        --adapt-user-colors
+                          Adapt explicit classDef/style colours for
+                          contrast in every theme (config:
+                          adaptUserColors); default off
         --transparent     Omit background rect
         --check           Validate only: exit 0 valid, 1 with line:col error
         --markdown <FILE> Render every ```mermaid fence in a Markdown file
@@ -158,6 +163,7 @@ struct CliOpts {
     cfg_line: String,
     cfg_curve: String,
     format: String, // "", "svg", or "png"
+    adapt_user_colors: bool,
 }
 
 fn main() {
@@ -169,8 +175,12 @@ fn main() {
         width: 0.0, height: 0.0, scale: 0.0,
         cfg_primary: String::new(), cfg_text: String::new(),
         cfg_line: String::new(), cfg_curve: String::new(),
-        format: String::new(),
+        format: String::new(), adapt_user_colors: false,
     };
+    // Snapshot of CLI options without -c contributions, so --watch can
+    // re-apply a changed config file on top of the same CLI flags.
+    let mut base_opts = opts.clone();
+    let mut config_path: Option<String> = None;
     let mut check_only = false;
     let mut watch = false;
     let mut markdown_path: Option<String> = None;
@@ -199,24 +209,29 @@ fn main() {
         };
         match flag.as_str() {
             "-h" | "--help" => { print!("{}", USAGE); return; }
-            "-V" | "--version" => { println!("rattle-mermaid 0.6.0"); return; }
+            "-V" | "--version" => { println!("rattle-mermaid 0.7.0"); return; }
             "-i" | "--input" => { input_path = Some(value(&mut i)); }
             "-o" | "--output" => { output_path = Some(value(&mut i)); }
-            "-t" | "--theme" => { opts.theme = value(&mut i); }
-            "-b" | "--backgroundColor" | "--background" => { opts.background = value(&mut i); }
-            "-w" | "--width" => { opts.width = parse_px(&value(&mut i), &flag); }
-            "-H" | "--height" => { opts.height = parse_px(&value(&mut i), &flag); }
-            "-s" | "--scale" => { opts.scale = parse_px(&value(&mut i), &flag); }
+            "-t" | "--theme" => { opts.theme = value(&mut i); base_opts.theme = opts.theme.clone(); }
+            "-b" | "--backgroundColor" | "--background" => { opts.background = value(&mut i); base_opts.background = opts.background.clone(); }
+            "-w" | "--width" => { opts.width = parse_px(&value(&mut i), &flag); base_opts.width = opts.width; }
+            "-H" | "--height" => { opts.height = parse_px(&value(&mut i), &flag); base_opts.height = opts.height; }
+            "-s" | "--scale" => { opts.scale = parse_px(&value(&mut i), &flag); base_opts.scale = opts.scale; }
             "-c" | "--configFile" | "--config" => {
                 let path = value(&mut i);
                 apply_config_file(&path, &mut opts);
+                config_path = Some(path);
             }
             "--markdown" => { markdown_path = Some(value(&mut i)); }
             "--out-dir" => { out_dir = value(&mut i); }
-            "--format" => { opts.format = value(&mut i).to_lowercase(); }
+            "--format" => { opts.format = value(&mut i).to_lowercase(); base_opts.format = opts.format.clone(); }
             "--watch" => { watch = true; }
-            "--transparent" => { opts.transparent = true; }
+            "--transparent" => { opts.transparent = true; base_opts.transparent = true; }
             "--check" => { check_only = true; }
+            "--adapt-user-colors" | "--adaptUserColors" => {
+                opts.adapt_user_colors = true;
+                base_opts.adapt_user_colors = true;
+            }
             _ => {
                 if a.starts_with('-') && a != "-" {
                     eprintln!("error: unknown option {}
@@ -268,14 +283,14 @@ fn main() {
     }
     if let Some(md) = markdown_path {
         if watch {
-            std::process::exit(run_watch_markdown(&md, &out_dir, &opts, want_png));
+            std::process::exit(run_watch_markdown(&md, &out_dir, &opts, &base_opts, config_path.as_deref(), want_png));
         }
         std::process::exit(run_markdown(&md, &out_dir, &opts, check_only, want_png));
     }
     if watch {
         match input_path {
             Some(p) if p != "-" => {
-                std::process::exit(run_watch(&p, output_path.as_deref(), &opts, want_png));
+                std::process::exit(run_watch(&p, output_path.as_deref(), &opts, &base_opts, config_path.as_deref(), want_png));
             }
             _ => {
                 eprintln!("error: --watch needs an input file (-i FILE)");
@@ -501,24 +516,53 @@ fn validate_config_json(text: &str) -> Result<(), usize> {
 /// mmdc -c/--configFile: theme, backgroundColor, themeVariables
 /// (primaryColor/primaryTextColor/lineColor/background), flowchart.curve.
 /// CLI flags given after -c override the config, as in mmdc.
+/// Extract a boolean value for `key` (JSON true/false or "true"/"false").
+/// None when the key is absent or holds something else.
+fn config_bool(text: &str, key: &str) -> Option<bool> {
+    let pat = format!("\"{}\"", key);
+    if let Some(pos) = text.find(&pat) {
+        let rest = &text[pos + pat.len()..];
+        if let Some(c) = rest.find(':') {
+            let v = rest[c + 1..].trim_start();
+            if v.starts_with("true") || v.starts_with("\"true\"") {
+                return Some(true);
+            }
+            if v.starts_with("false") || v.starts_with("\"false\"") {
+                return Some(false);
+            }
+            return None;
+        }
+    }
+    None
+}
+
 fn apply_config_file(path: &str, opts: &mut CliOpts) {
+    if let Err(msg) = try_apply_config_file(path, opts) {
+        eprintln!("error: {}", msg);
+        std::process::exit(if msg.starts_with("cannot read") { 1 } else { 2 });
+    }
+}
+
+/// Apply a -c config file; Err instead of exiting so --watch can keep
+/// watching (with the previous options) when an edit breaks the JSON.
+fn try_apply_config_file(path: &str, opts: &mut CliOpts) -> Result<(), String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
-        Err(e) => {
-            eprintln!("error: cannot read config {}: {}", path, e);
-            std::process::exit(1);
-        }
+        Err(e) => return Err(format!("cannot read config {}: {}", path, e)),
     };
     if let Err(at) = validate_config_json(&text) {
-        eprintln!("error: invalid JSON in config {} at byte {}", path, at);
-        std::process::exit(2);
+        return Err(format!("invalid JSON in config {} at byte {}", path, at));
     }
     // Known keys must be strings when present (e.g. {"theme": 42}).
     for key in ["theme", "backgroundColor", "background", "primaryColor",
                 "primaryTextColor", "lineColor", "curve"] {
         if !config_key_string_ok(&text, key) {
-            eprintln!("error: invalid config {}: \"{}\" must be a string", path, key);
-            std::process::exit(2);
+            return Err(format!("invalid config {}: \"{}\" must be a string", path, key));
+        }
+    }
+    for key in ["adaptUserColors", "adapt-user-colors"] {
+        if text.contains(&format!("\"{}\"", key)) && config_bool(&text, key).is_none() {
+            return Err(format!("invalid config {}: \"{}\" must be a boolean", path, key));
         }
     }
     let theme = config_str(&text, "theme");
@@ -531,6 +575,12 @@ fn apply_config_file(path: &str, opts: &mut CliOpts) {
     opts.cfg_text = config_str(&text, "primaryTextColor");
     opts.cfg_line = config_str(&text, "lineColor");
     opts.cfg_curve = config_str(&text, "curve");
+    if let Some(v) = config_bool(&text, "adaptUserColors")
+        .or_else(|| config_bool(&text, "adapt-user-colors"))
+    {
+        opts.adapt_user_colors = v;
+    }
+    Ok(())
 }
 
 fn render_source(source: &str, opts: &CliOpts) -> Result<String, String> {
@@ -550,7 +600,7 @@ fn render_source(source: &str, opts: &CliOpts) -> Result<String, String> {
         if diagram.nodes.is_empty() {
             return Err("no diagram nodes found in input (unsupported diagram type?)".to_string());
         }
-        render(&diagram, &normalize_curve(&init.5), &th)
+        render(&diagram, &normalize_curve(&init.5), &th, opts.adapt_user_colors)
     };
     let themed = apply_theme(&svg, &th, opts.transparent, &init);
     let bg = if opts.background.starts_with('#') {
@@ -739,7 +789,70 @@ fn watch_stopped(flag: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> bool {
     flag.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-fn run_watch(input: &str, output: Option<&str>, opts: &CliOpts, want_png: bool) -> i32 {
+/// Poll the -c config file during --watch. On a content change,
+/// re-apply it on top of the CLI-only base options; a broken edit is
+/// reported once and the previous options keep rendering. Returns
+/// true when the effective options changed (forcing a re-render).
+fn watch_poll_config(
+    config_path: Option<&str>,
+    last_config: &mut Option<String>,
+    base_opts: &CliOpts,
+    opts: &mut CliOpts,
+) -> bool {
+    let path = match config_path {
+        Some(p) => p,
+        None => return false,
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            if last_config.as_deref() == Some(text.as_str()) {
+                return false;
+            }
+            *last_config = Some(text);
+            let mut fresh = base_opts.clone();
+            match try_apply_config_file(path, &mut fresh) {
+                Ok(()) => {
+                    *opts = fresh;
+                    eprintln!("[{}] watch: config {} reloaded", watch_timestamp(), path);
+                    true
+                }
+                Err(msg) => {
+                    eprintln!(
+                        "[{}] watch: error: {} (keeping previous config, still watching)",
+                        watch_timestamp(), msg
+                    );
+                    false
+                }
+            }
+        }
+        Err(e) => {
+            if last_config.as_deref() != Some("") {
+                eprintln!(
+                    "[{}] watch: error: cannot read config {}: {} (still watching)",
+                    watch_timestamp(), path, e
+                );
+                *last_config = Some(String::new());
+            }
+            false
+        }
+    }
+}
+
+fn watch_initial_config(config_path: Option<&str>) -> Option<String> {
+    config_path.and_then(|p| std::fs::read_to_string(p).ok())
+}
+
+fn run_watch(
+    input: &str,
+    output: Option<&str>,
+    opts_in: &CliOpts,
+    base_opts: &CliOpts,
+    config_path: Option<&str>,
+    want_png: bool,
+) -> i32 {
+    let mut opts_owned = opts_in.clone();
+    let opts = &mut opts_owned;
+    let mut last_config = watch_initial_config(config_path);
     let stop = watch_signal_flag();
     let out_label = output.unwrap_or("stdout");
     eprintln!(
@@ -752,9 +865,10 @@ fn run_watch(input: &str, output: Option<&str>, opts: &CliOpts, want_png: bool) 
             eprintln!("[{}] watch: stopped", watch_timestamp());
             return 0;
         }
+        let config_changed = watch_poll_config(config_path, &mut last_config, base_opts, opts);
         match std::fs::read_to_string(input) {
             Ok(source) => {
-                if last.as_deref() != Some(source.as_str()) {
+                if config_changed || last.as_deref() != Some(source.as_str()) {
                     last = Some(source.clone());
                     match render_bytes(&source, opts, want_png) {
                         Ok(bytes) => {
@@ -800,7 +914,17 @@ fn run_watch(input: &str, output: Option<&str>, opts: &CliOpts, want_png: bool) 
     }
 }
 
-fn run_watch_markdown(path: &str, out_dir: &str, opts: &CliOpts, want_png: bool) -> i32 {
+fn run_watch_markdown(
+    path: &str,
+    out_dir: &str,
+    opts_in: &CliOpts,
+    base_opts: &CliOpts,
+    config_path: Option<&str>,
+    want_png: bool,
+) -> i32 {
+    let mut opts_owned = opts_in.clone();
+    let opts = &mut opts_owned;
+    let mut last_config = watch_initial_config(config_path);
     let stop = watch_signal_flag();
     eprintln!(
         "[{}] watch: {} -> {}/diagram-*.{} (poll 250ms, Ctrl-C to stop)",
@@ -815,9 +939,10 @@ fn run_watch_markdown(path: &str, out_dir: &str, opts: &CliOpts, want_png: bool)
             eprintln!("[{}] watch: stopped", watch_timestamp());
             return 0;
         }
+        let config_changed = watch_poll_config(config_path, &mut last_config, base_opts, opts);
         match std::fs::read_to_string(path) {
             Ok(text) => {
-                if last.as_deref() != Some(text.as_str()) {
+                if config_changed || last.as_deref() != Some(text.as_str()) {
                     last = Some(text);
                     let code = run_markdown(path, out_dir, opts, false, want_png);
                     if code == 0 {
@@ -2599,6 +2724,31 @@ fn adapt_dark_text(color: &str, text: &str) -> String {
     }
 }
 
+/// Light-theme counterparts used only with --adapt-user-colors: a very
+/// dark explicit fill becomes the light panel and very light explicit
+/// text becomes the dark theme text, keeping the pair readable.
+fn adapt_light_fill(fill: &str, panel: &str) -> String {
+    let lum = color_luminance(fill);
+    if !panel.is_empty() && lum >= 0.0 && lum < 0.18 {
+        panel.to_string()
+    } else {
+        fill.to_string()
+    }
+}
+fn adapt_light_text(color: &str, text: &str) -> String {
+    if !text.is_empty() && color_luminance(color) > 0.75 {
+        text.to_string()
+    } else {
+        color.to_string()
+    }
+}
+fn adapt_user_fill(fill: &str, panel: &str, light: bool) -> String {
+    if light { adapt_light_fill(fill, panel) } else { adapt_dark_fill(fill, panel) }
+}
+fn adapt_user_text(color: &str, text: &str, light: bool) -> String {
+    if light { adapt_light_text(color, text) } else { adapt_dark_text(color, text) }
+}
+
 /// Bounding box (left, top, right, bottom) of a subgraph: member bounds
 /// + 16px padding (+22 per nesting level below) + a reserved 20px
 /// title header band on top so child nodes never overlap the title.
@@ -2785,7 +2935,7 @@ fn group_edge_jog(
     vec![(sx, sy), s2, jog, t2, (tx, ty)]
 }
 
-fn render(d: &Diagram, curve: &str, theme: &str) -> String {
+fn render(d: &Diagram, curve: &str, theme: &str, adapt_user_colors: bool) -> String {
     let mut d = Diagram {
         direction: d.direction.clone(),
         nodes: d.nodes.clone(),
@@ -2796,12 +2946,19 @@ fn render(d: &Diagram, curve: &str, theme: &str) -> String {
         node_table: d.node_table.clone(),
     };
     let (width, height) = layout(&mut d);
-    // Dark themes adapt explicit classDef/style colours for contrast.
+    // Dark themes always adapt explicit classDef/style colours for
+    // contrast. --adapt-user-colors / adaptUserColors extends that to
+    // light themes too (very dark fills / very light text are pulled
+    // back to the light palette); without the flag light-theme user
+    // colours are honoured exactly as written, byte-identical to
+    // previous versions.
     let (dark_panel, dark_text) = match theme {
         "dark" => ("#2a3040", "#e6e9f0"),
         "github-dark" => ("#161b22", "#e6edf3"),
+        _ if adapt_user_colors => ("#eef2ff", "#1e1b4b"),
         _ => ("", ""),
     };
+    let adapt_light = adapt_user_colors && theme != "dark" && theme != "github-dark";
     // Group boxes pad outward beyond layout bounds; widen viewBox to fit.
     let mut group_boxes: Vec<Option<(f64, f64, f64, f64)>> = Vec::new();
     let (mut view_l, mut view_t) = (0.0f64, 0.0f64);
@@ -2874,7 +3031,7 @@ fn render(d: &Diagram, curve: &str, theme: &str) -> String {
         let g = group_order[go];
         go += 1;
         if let Some((box_l, box_t, box_r, box_b)) = group_boxes[g] {
-            let gfill = adapt_dark_fill(&d.groups[g].fill, dark_panel);
+            let gfill = adapt_user_fill(&d.groups[g].fill, dark_panel, adapt_light);
             let gstyle = {
                 let mut st = String::new();
                 if !gfill.is_empty() { st.push_str(&format!("fill:{};", esc(&gfill))); }
@@ -2892,7 +3049,7 @@ fn render(d: &Diagram, curve: &str, theme: &str) -> String {
                 fmt(box_b - box_t)
             ));
             // Title sits in the reserved 20px header band.
-            let gcolor = adapt_dark_text(&d.groups[g].color, dark_text);
+            let gcolor = adapt_user_text(&d.groups[g].color, dark_text, adapt_light);
             let title_style = if gcolor.is_empty() {
                 String::new()
             } else {
@@ -3145,7 +3302,7 @@ fn render(d: &Diagram, curve: &str, theme: &str) -> String {
             }
         }
         if !edge.label.is_empty() {
-            edge_labels.push((edge.label.clone(), label_x, label_y, adapt_dark_text(&edge.color, dark_text)));
+            edge_labels.push((edge.label.clone(), label_x, label_y, adapt_user_text(&edge.color, dark_text, adapt_light)));
         }
     }
     // Edge labels with collision avoidance against node boxes and
@@ -3237,8 +3394,8 @@ fn render(d: &Diagram, curve: &str, theme: &str) -> String {
                 // own fills remaining gaps. Explicit style already set.
             }
         }
-        nfill = adapt_dark_fill(&nfill, dark_panel);
-        ncolor = adapt_dark_text(&ncolor, dark_text);
+        nfill = adapt_user_fill(&nfill, dark_panel, adapt_light);
+        ncolor = adapt_user_text(&ncolor, dark_text, adapt_light);
         let shape_style = {
             let mut st = String::new();
             if !nfill.is_empty() { st.push_str(&format!("fill:{};", esc(&nfill))); }
@@ -3502,6 +3659,10 @@ fn dispatch_diagram(source: &str) -> Option<Result<String, String>> {
             "radar-beta" | "radar" => Some(render_radar(source)),
             "treemap-beta" | "treemap" => Some(render_treemap(source)),
             "zenuml" => Some(render_zenuml(source)),
+            "venn-beta" => Some(render_venn(source)),
+            "ishikawa-beta" | "ishikawa" => Some(render_ishikawa(source)),
+            "treeView-beta" => Some(render_treeview(source)),
+            "wardley-beta" => Some(render_wardley(source)),
             "flowchart" | "graph" => None,
             _ => Some(Err(format!("unsupported diagram type: {}", word))),
         };
@@ -5443,12 +5604,33 @@ fn cls_grid(
         }
         a += 1;
     }
+    // Cross gaps follow the ordering sequence: a dummy item (cross
+    // size <= 2, from sg_layout) takes a narrow 18px gap to its
+    // neighbours instead of the full box gap. With real boxes only
+    // every gap is gap_cross, exactly as before.
+    let gap_after = |idx: usize, next: usize| -> f64 {
+        let ci = if horizontal { hs[idx] } else { ws[idx] };
+        let cn = if horizontal { hs[next] } else { ws[next] };
+        if ci <= 2.0 || cn <= 2.0 { 18.0 } else { gap_cross }
+    };
+    {
+        let mut prev_in_layer: Vec<i32> = vec![-1; max_layer + 1];
+        let mut oi = 0usize;
+        while oi < order.len() {
+            let idx = order[oi];
+            let l = eff(idx);
+            if prev_in_layer[l] >= 0 {
+                cross_total[l] += gap_after(prev_in_layer[l] as usize, idx);
+            }
+            prev_in_layer[l] = idx as i32;
+            oi += 1;
+        }
+    }
     let mut max_cross = 0.0f64;
     let mut axis_total = 0.0f64;
     let mut l = 0usize;
     while l <= max_layer {
         if count[l] > 0 {
-            cross_total[l] += gap_cross * (count[l] - 1) as f64;
             if cross_total[l] > max_cross {
                 max_cross = cross_total[l];
             }
@@ -5476,6 +5658,7 @@ fn cls_grid(
         cross_cursor[l3] = (max_cross - cross_total[l3]) / 2.0;
         l3 += 1;
     }
+    let mut prev_placed: Vec<i32> = vec![-1; max_layer + 1];
     let mut bi = 0usize;
     while bi < order.len() {
         let b = order[bi];
@@ -5484,8 +5667,12 @@ fn cls_grid(
         let cross = if horizontal { hs[b] } else { ws[b] };
         let axis = if horizontal { ws[b] } else { hs[b] };
         let axis_pos = axis_start[l] + (axis_thick[l] - axis) / 2.0;
+        if prev_placed[l] >= 0 {
+            cross_cursor[l] += gap_after(prev_placed[l] as usize, b);
+        }
+        prev_placed[l] = b as i32;
         let cross_pos = cross_cursor[l];
-        cross_cursor[l] += cross + gap_cross;
+        cross_cursor[l] += cross;
         pos[b] = if horizontal {
             (axis_pos, cross_pos)
         } else {
@@ -5794,6 +5981,7 @@ struct ClsRel {
     card_to: String,
     flow_from: i32, // layering direction; -1 = undirected
     flow_to: i32,
+    waypoints: Vec<(f64, f64)>, // dummy-node routing (sg_layout)
 }
 
 #[derive(Clone)]
@@ -6097,6 +6285,7 @@ fn cls_parse_relation(
             card_to,
             flow_from,
             flow_to,
+            waypoints: Vec::new(),
         });
         return true;
     }
@@ -6294,7 +6483,7 @@ fn cls_class_size(c: &mut ClsClass) {
 
 fn cls_layout(
     classes: &mut Vec<ClsClass>,
-    rels: &Vec<ClsRel>,
+    rels: &mut Vec<ClsRel>,
     notes: &mut Vec<ClsNote>,
     direction: &str,
 ) -> (f64, f64) {
@@ -6305,11 +6494,13 @@ fn cls_layout(
         i += 1;
     }
     let mut flow: Vec<(usize, usize)> = Vec::new();
+    let mut flow_rel: Vec<usize> = Vec::new();
     let mut undirected: Vec<(usize, usize)> = Vec::new();
     let mut e = 0usize;
     while e < rels.len() {
         if rels[e].flow_from >= 0 {
             flow.push((rels[e].flow_from as usize, rels[e].flow_to as usize));
+            flow_rel.push(e);
         } else if rels[e].from != rels[e].to {
             undirected.push((rels[e].from, rels[e].to));
         }
@@ -6326,14 +6517,28 @@ fn cls_layout(
     }
     let horizontal = direction == "LR" || direction == "RL";
     let reverse = direction == "BT" || direction == "RL";
-    let (pos, content_w, content_h) =
-        cls_grid(&layers, &ws, &hs, horizontal, reverse, 72.0, 96.0, &sg_order_real(n, &layers, &flow));
+    let (pos, waypoints, content_w, content_h) =
+        sg_layout(n, &layers, &flow, &ws, &hs, horizontal, reverse, 72.0, 96.0);
     let margin = 24.0;
     let mut p = 0usize;
     while p < n {
         classes[p].x = pos[p].0 + margin;
         classes[p].y = pos[p].1 + margin;
         p += 1;
+    }
+    let mut fi = 0usize;
+    while fi < flow_rel.len() {
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        for &(wx, wy) in waypoints[fi].iter() {
+            // sg_expand orients the chain along flow direction; flip
+            // it back when the relation runs against the flow.
+            pts.push((wx + margin, wy + margin));
+        }
+        if rels[flow_rel[fi]].from != flow[fi].0 {
+            pts.reverse();
+        }
+        rels[flow_rel[fi]].waypoints = pts;
+        fi += 1;
     }
     // Notes: right of their class (stacked if several), floating
     // notes in a row under the diagram.
@@ -6379,8 +6584,8 @@ fn cls_layout(
 }
 
 pub fn render_class(source: &str) -> Result<String, String> {
-    let (mut classes, rels, mut notes, direction) = cls_parse(source)?;
-    let (width, height) = cls_layout(&mut classes, &rels, &mut notes, &direction);
+    let (mut classes, mut rels, mut notes, direction) = cls_parse(source)?;
+    let (width, height) = cls_layout(&mut classes, &mut rels, &mut notes, &direction);
     let style = concat!(
         ".cls-box{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}\n",
         ".cls-name{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n",
@@ -6417,11 +6622,19 @@ pub fn render_class(source: &str) -> Result<String, String> {
         let b = classes[rel.to].clone();
         let (index, count) = parallel[r];
         let offset = (index as f64 - (count as f64 - 1.0) / 2.0) * 34.0;
-        let (d, lx, ly, sx, sy, tx, ty) = cls_edge_geom(
-            a.x + a.w / 2.0, a.y + a.h / 2.0, a.w, a.h,
-            b.x + b.w / 2.0, b.y + b.h / 2.0, b.w, b.h,
-            offset, rel.from == rel.to,
-        );
+        let (d, lx, ly, sx, sy, tx, ty) = if !rel.waypoints.is_empty() && offset == 0.0 {
+            cls_waypoint_geom(
+                a.x + a.w / 2.0, a.y + a.h / 2.0, a.w, a.h,
+                b.x + b.w / 2.0, b.y + b.h / 2.0, b.w, b.h,
+                &rel.waypoints,
+            )
+        } else {
+            cls_edge_geom(
+                a.x + a.w / 2.0, a.y + a.h / 2.0, a.w, a.h,
+                b.x + b.w / 2.0, b.y + b.h / 2.0, b.w, b.h,
+                offset, rel.from == rel.to,
+            )
+        };
         let dash = if rel.dashed { " stroke-dasharray=\"6 4\"" } else { "" };
         let marker_start = if rel.marker_from.is_empty() {
             String::new()
@@ -6622,6 +6835,8 @@ struct StTrans {
     from: usize,
     to: usize,
     label: String,
+    waypoints: Vec<(f64, f64)>, // dummy routing, level coords until st_layout
+    wp_parent: i32,             // level the waypoints belong to
 }
 
 #[derive(Clone)]
@@ -6950,7 +7165,7 @@ fn st_process(p: &mut StParser, seg_in: &str) {
                         } else {
                             String::new()
                         };
-                        p.trans.push(StTrans { from, to: idx, label });
+                        p.trans.push(StTrans { from, to: idx, label, waypoints: Vec::new(), wp_parent: -2 });
                     }
                     prev = Some(idx);
                 }
@@ -7086,7 +7301,7 @@ fn st_has_children(states: &Vec<StState>, idx: usize) -> bool {
 
 /// Size a state, laying out composite children relative to its
 /// top-left (below a 34px header). Idempotent once w > 0.
-fn st_size(states: &mut Vec<StState>, trans: &Vec<StTrans>, idx: usize, direction: &str) {
+fn st_size(states: &mut Vec<StState>, trans: &mut Vec<StTrans>, idx: usize, direction: &str) {
     if states[idx].w > 0.0 {
         return;
     }
@@ -7146,7 +7361,7 @@ fn st_size(states: &mut Vec<StState>, trans: &Vec<StTrans>, idx: usize, directio
 /// relative coordinates. Returns the content extent.
 fn st_layout_level(
     states: &mut Vec<StState>,
-    trans: &Vec<StTrans>,
+    trans: &mut Vec<StTrans>,
     parent: i32,
     direction: &str,
 ) -> (f64, f64) {
@@ -7169,6 +7384,7 @@ fn st_layout_level(
     }
     // Layering from transitions mapped onto this level.
     let mut flow: Vec<(usize, usize)> = Vec::new();
+    let mut flow_trans: Vec<usize> = Vec::new();
     let mut e = 0usize;
     while e < trans.len() {
         let a = st_map_to_level(states, trans[e].from, parent);
@@ -7188,6 +7404,7 @@ fn st_layout_level(
                 k += 1;
             }
             flow.push((pa, pb));
+            flow_trans.push(e);
         }
         e += 1;
     }
@@ -7202,13 +7419,25 @@ fn st_layout_level(
     }
     let horizontal = direction == "LR" || direction == "RL";
     let reverse = direction == "BT" || direction == "RL";
-    let (pos, extent_w, extent_h) =
-        cls_grid(&layers, &ws, &hs, horizontal, reverse, 46.0, 64.0, &sg_order_real(children.len(), &layers, &flow));
+    let (pos, waypoints, extent_w, extent_h) = sg_layout(
+        children.len(), &layers, &flow, &ws, &hs, horizontal, reverse, 46.0, 64.0,
+    );
     let mut q = 0usize;
     while q < children.len() {
         states[children[q]].x = pos[q].0;
         states[children[q]].y = pos[q].1;
         q += 1;
+    }
+    // Innermost level wins: a transition inside a composite is routed
+    // by that composite's layout before the outer level sees it.
+    let mut fi = 0usize;
+    while fi < flow_trans.len() {
+        let ti = flow_trans[fi];
+        if trans[ti].waypoints.is_empty() && !waypoints[fi].is_empty() {
+            trans[ti].waypoints = waypoints[fi].clone();
+            trans[ti].wp_parent = parent;
+        }
+        fi += 1;
     }
     (extent_w, extent_h)
 }
@@ -7257,10 +7486,31 @@ fn st_is_ancestor(states: &Vec<StState>, anc: usize, idx: usize) -> bool {
 
 fn st_layout(p: &mut StParser) -> (f64, f64) {
     let direction = p.direction.clone();
-    let trans = p.trans.clone();
-    let (content_w, content_h) = st_layout_level(&mut p.states, &trans, -1, &direction);
+    let mut trans = std::mem::take(&mut p.trans);
+    let (content_w, content_h) = st_layout_level(&mut p.states, &mut trans, -1, &direction);
+    p.trans = trans;
     let margin = 24.0;
     st_absolutise(&mut p.states, -1, margin, margin);
+    // Waypoints are in their level's relative coords: top level adds
+    // the margin, a composite level adds the composite's absolute
+    // origin plus its 16/42 padding+header shift.
+    let mut wi = 0usize;
+    while wi < p.trans.len() {
+        if !p.trans[wi].waypoints.is_empty() {
+            let (ox, oy) = if p.trans[wi].wp_parent < 0 {
+                (margin, margin)
+            } else {
+                let par = &p.states[p.trans[wi].wp_parent as usize];
+                (par.x + 16.0, par.y + 42.0)
+            };
+            let mut pts: Vec<(f64, f64)> = Vec::new();
+            for &(wx, wy) in p.trans[wi].waypoints.iter() {
+                pts.push((wx + ox, wy + oy));
+            }
+            p.trans[wi].waypoints = pts;
+        }
+        wi += 1;
+    }
     // Notes beside their state, stacked when several share a side.
     let mut ni = 0usize;
     while ni < p.notes.len() {
@@ -7364,6 +7614,15 @@ fn st_layout(p: &mut StParser) -> (f64, f64) {
     let dx = margin - min_x;
     let dy = margin - min_y;
     if dx != 0.0 || dy != 0.0 {
+        let mut wi2 = 0usize;
+        while wi2 < p.trans.len() {
+            let mut pts: Vec<(f64, f64)> = Vec::new();
+            for &(wx, wy) in p.trans[wi2].waypoints.iter() {
+                pts.push((wx + dx, wy + dy));
+            }
+            p.trans[wi2].waypoints = pts;
+            wi2 += 1;
+        }
         let mut s = 0usize;
         while s < p.states.len() {
             p.states[s].x += dx;
@@ -7455,11 +7714,19 @@ pub fn render_state(source: &str) -> Result<String, String> {
         let b = p.states[tr.to].clone();
         let (index, count) = parallel[t];
         let offset = (index as f64 - (count as f64 - 1.0) / 2.0) * 36.0;
-        let (d, lx, ly, _, _, _, _) = cls_edge_geom(
-            a.x + a.w / 2.0, a.y + a.h / 2.0, a.w, a.h,
-            b.x + b.w / 2.0, b.y + b.h / 2.0, b.w, b.h,
-            offset, tr.from == tr.to,
-        );
+        let (d, lx, ly, _, _, _, _) = if !tr.waypoints.is_empty() && offset == 0.0 {
+            cls_waypoint_geom(
+                a.x + a.w / 2.0, a.y + a.h / 2.0, a.w, a.h,
+                b.x + b.w / 2.0, b.y + b.h / 2.0, b.w, b.h,
+                &tr.waypoints,
+            )
+        } else {
+            cls_edge_geom(
+                a.x + a.w / 2.0, a.y + a.h / 2.0, a.w, a.h,
+                b.x + b.w / 2.0, b.y + b.h / 2.0, b.w, b.h,
+                offset, tr.from == tr.to,
+            )
+        };
         svg.push_str(&format!(
             "<path class=\"st-edge\" d=\"{}\" marker-end=\"url(#st-arrow)\"/>\n",
             d
@@ -7643,6 +7910,7 @@ struct ErRel {
     right: i32,
     dashed: bool, // ".." non-identifying, "--" identifying
     label: String,
+    waypoints: Vec<(f64, f64)>, // dummy-node routing (sg_layout)
 }
 
 fn er_is_id_char(c: char) -> bool {
@@ -7992,6 +8260,7 @@ pub fn render_er(source: &str) -> Result<String, String> {
             right,
             dashed,
             label,
+            waypoints: Vec::new(),
         });
     }
     if !seen_header {
@@ -8003,7 +8272,7 @@ pub fn render_er(source: &str) -> Result<String, String> {
     if entities.is_empty() {
         return Err("erDiagram: no entities found in input".to_string());
     }
-    Ok(er_render_svg(&mut entities, &rels))
+    Ok(er_render_svg(&mut entities, &mut rels))
 }
 
 /// Draw one crow's-foot glyph at endpoint (x, y). (ux, uy) is the unit
@@ -8063,7 +8332,7 @@ fn er_glyph(svg: &mut String, x: f64, y: f64, ux: f64, uy: f64, card: i32) {
     }
 }
 
-fn er_render_svg(entities: &mut Vec<ErEntity>, rels: &Vec<ErRel>) -> String {
+fn er_render_svg(entities: &mut Vec<ErEntity>, rels: &mut Vec<ErRel>) -> String {
     // ---- box sizes ----
     let header_h = 34.0;
     let row_h = 22.0;
@@ -8101,131 +8370,106 @@ fn er_render_svg(entities: &mut Vec<ErEntity>, rels: &Vec<ErRel>) -> String {
         i += 1;
     }
 
-    // ---- layout: BFS layers left-to-right along relation direction
-    // (left entity is usually the parent), so most lines join adjacent
-    // columns. Falls back to a first-appearance grid when there are no
-    // relations or the chain would get too wide (> 4 columns).
+    // ---- layout: longest-path layers left-to-right along relation
+    // direction (cls_layers, same ranking as class/state), so a
+    // relation skipping a column gets dummy-node routing through it.
+    // Falls back to a first-appearance grid when there are no
+    // relations or the chain would get too wide (> 7 columns).
     let n = entities.len();
-    let mut layer: Vec<i32> = vec![-1; n];
-    let mut seed = 0usize;
-    while seed < n {
-        if layer[seed] >= 0 {
-            seed += 1;
-            continue;
+    let mut flow_edges: Vec<(usize, usize)> = Vec::new();
+    for rel in rels.iter() {
+        if rel.from != rel.to {
+            flow_edges.push((rel.from, rel.to));
         }
-        // Prefer a root (no incoming relation) as each component's seed.
-        let mut start = seed;
-        let mut s = seed;
-        while s < n {
-            if layer[s] < 0 {
-                let mut has_incoming = false;
-                for rel in rels.iter() {
-                    if rel.to == s && rel.from != s {
-                        has_incoming = true;
-                    }
-                }
-                if !has_incoming {
-                    start = s;
-                    break;
-                }
-            }
-            s += 1;
-        }
-        layer[start] = 0;
-        let mut queue: Vec<usize> = vec![start];
-        let mut qi = 0usize;
-        while qi < queue.len() {
-            let node = queue[qi];
-            qi += 1;
-            for rel in rels.iter() {
-                // Step rightwards along the declared direction only;
-                // other components get their own root seed above.
-                if rel.from == node && rel.to != node && layer[rel.to] < 0 {
-                    layer[rel.to] = layer[node] + 1;
-                    queue.push(rel.to);
-                }
-            }
-        }
-        seed += 1;
     }
+    let layer_u = cls_layers(n, &flow_edges, &Vec::new());
     let mut max_layer = 0i32;
-    for l in layer.iter() {
-        if *l > max_layer {
-            max_layer = *l;
+    for l in layer_u.iter() {
+        if *l as i32 > max_layer {
+            max_layer = *l as i32;
         }
     }
-    let layered = !rels.is_empty() && max_layer >= 1 && max_layer <= 3;
-    let mut col_of: Vec<usize> = vec![0; n];
-    let mut row_of: Vec<usize> = vec![0; n];
-    let cols;
-    let rows;
-    if layered {
-        cols = (max_layer + 1) as usize;
-        let mut per_col: Vec<usize> = vec![0; cols];
-        let layers_u: Vec<usize> = layer.iter().map(|&l| l.max(0) as usize).collect();
-        let mut rel_edges: Vec<(usize, usize)> = Vec::new();
-        for rel in rels.iter() {
-            if rel.from != rel.to {
-                rel_edges.push((rel.from, rel.to));
-            }
-        }
-        for &idx in sg_order_real(n, &layers_u, &rel_edges).iter() {
-            let c = layer[idx] as usize;
-            col_of[idx] = c;
-            row_of[idx] = per_col[c];
-            per_col[c] += 1;
-        }
-        rows = *per_col.iter().max().unwrap_or(&1);
-    } else {
-        cols = ((n as f64).sqrt().ceil() as usize).max(1);
-        rows = (n + cols - 1) / cols;
-        let mut idx = 0usize;
-        while idx < n {
-            col_of[idx] = idx % cols;
-            row_of[idx] = idx / cols;
-            idx += 1;
-        }
-    }
+    let layered = !rels.is_empty() && max_layer >= 1 && max_layer <= 6;
     let margin = 30.0;
-    let gap_x = 124.0;
-    let gap_y = 92.0;
-    let mut col_w: Vec<f64> = vec![0.0; cols];
-    let mut row_hs: Vec<f64> = vec![0.0; rows];
-    let mut j = 0usize;
-    while j < n {
-        let (c, r) = (col_of[j], row_of[j]);
-        if entities[j].w > col_w[c] {
-            col_w[c] = entities[j].w;
+    let (mut width, height);
+    if layered {
+        // Full dummy-node pipeline: long relations route through
+        // dummy centres in intermediate columns instead of cutting
+        // straight across the entities between them.
+        let layers_u: Vec<usize> = layer_u.clone();
+        let mut rel_edges: Vec<(usize, usize)> = Vec::new();
+        let mut rel_idx: Vec<usize> = Vec::new();
+        let mut ri0 = 0usize;
+        while ri0 < rels.len() {
+            if rels[ri0].from != rels[ri0].to {
+                rel_edges.push((rels[ri0].from, rels[ri0].to));
+                rel_idx.push(ri0);
+            }
+            ri0 += 1;
         }
-        if entities[j].h > row_hs[r] {
-            row_hs[r] = entities[j].h;
+        let ws: Vec<f64> = entities.iter().map(|e| e.w).collect();
+        let hs: Vec<f64> = entities.iter().map(|e| e.h).collect();
+        let (pos, waypoints, content_w, content_h) =
+            sg_layout(n, &layers_u, &rel_edges, &ws, &hs, true, false, 92.0, 124.0);
+        let mut k = 0usize;
+        while k < n {
+            entities[k].x = pos[k].0 + margin;
+            entities[k].y = pos[k].1 + margin;
+            k += 1;
         }
-        j += 1;
-    }
-    let mut col_x: Vec<f64> = vec![0.0; cols];
-    let mut cursor = margin;
-    let mut c = 0usize;
-    while c < cols {
-        col_x[c] = cursor;
-        cursor += col_w[c] + gap_x;
-        c += 1;
-    }
-    let mut width = cursor - gap_x + margin;
-    let mut row_y: Vec<f64> = vec![0.0; rows];
-    cursor = margin;
-    let mut r = 0usize;
-    while r < rows {
-        row_y[r] = cursor;
-        cursor += row_hs[r] + gap_y;
-        r += 1;
-    }
-    let height = cursor - gap_y + margin;
-    let mut k = 0usize;
-    while k < n {
-        // Centre each box in its layout cell.
-        entities[k].x = col_x[col_of[k]] + (col_w[col_of[k]] - entities[k].w) / 2.0;
-        entities[k].y = row_y[row_of[k]] + (row_hs[row_of[k]] - entities[k].h) / 2.0;
-        k += 1;
+        let mut fi = 0usize;
+        while fi < rel_idx.len() {
+            let mut pts: Vec<(f64, f64)> = Vec::new();
+            for &(wx, wy) in waypoints[fi].iter() {
+                pts.push((wx + margin, wy + margin));
+            }
+            rels[rel_idx[fi]].waypoints = pts;
+            fi += 1;
+        }
+        width = content_w + margin * 2.0;
+        height = content_h + margin * 2.0;
+    } else {
+        let cols = ((n as f64).sqrt().ceil() as usize).max(1);
+        let rows = (n + cols - 1) / cols;
+        let gap_x = 124.0;
+        let gap_y = 92.0;
+        let mut col_w: Vec<f64> = vec![0.0; cols];
+        let mut row_hs: Vec<f64> = vec![0.0; rows];
+        let mut j = 0usize;
+        while j < n {
+            let (c, r) = (j % cols, j / cols);
+            if entities[j].w > col_w[c] {
+                col_w[c] = entities[j].w;
+            }
+            if entities[j].h > row_hs[r] {
+                row_hs[r] = entities[j].h;
+            }
+            j += 1;
+        }
+        let mut col_x: Vec<f64> = vec![0.0; cols];
+        let mut cursor = margin;
+        let mut c = 0usize;
+        while c < cols {
+            col_x[c] = cursor;
+            cursor += col_w[c] + gap_x;
+            c += 1;
+        }
+        width = cursor - gap_x + margin;
+        let mut row_y: Vec<f64> = vec![0.0; rows];
+        cursor = margin;
+        let mut r = 0usize;
+        while r < rows {
+            row_y[r] = cursor;
+            cursor += row_hs[r] + gap_y;
+            r += 1;
+        }
+        height = cursor - gap_y + margin;
+        let mut k = 0usize;
+        while k < n {
+            entities[k].x = col_x[k % cols] + (col_w[k % cols] - entities[k].w) / 2.0;
+            entities[k].y = row_y[k / cols] + (row_hs[k / cols] - entities[k].h) / 2.0;
+            k += 1;
+        }
     }
     // Self-relations loop out to the right; reserve room for them.
     for rel in rels.iter() {
@@ -8333,6 +8577,31 @@ fn er_render_svg(entities: &mut Vec<ErEntity>, rels: &Vec<ErRel>) -> String {
             y2 = bcy - s * b.h / 2.0;
             x1 = (acx + offset).max(a.x + 14.0).min(a.x + a.w - 14.0);
             x2 = (bcx + offset).max(b.x + 14.0).min(b.x + b.w - 14.0);
+        }
+        if !rel.waypoints.is_empty() && offset == 0.0 {
+            // Route through dummy centres; glyphs follow the first
+            // and last segments.
+            let mut d = format!("M {} {}", fmt(x1), fmt(y1));
+            for &(wx, wy) in rel.waypoints.iter() {
+                d.push_str(&format!(" L {} {}", fmt(wx), fmt(wy)));
+            }
+            d.push_str(&format!(" L {} {}", fmt(x2), fmt(y2)));
+            svg.push_str(&format!(
+                "<path class=\"er-rel\"{} d=\"{}\"/>\n",
+                dash, d
+            ));
+            let f = rel.waypoints[0];
+            let l = rel.waypoints[rel.waypoints.len() - 1];
+            let fl = ((f.0 - x1) * (f.0 - x1) + (f.1 - y1) * (f.1 - y1)).sqrt().max(1.0);
+            let ll = ((x2 - l.0) * (x2 - l.0) + (y2 - l.1) * (y2 - l.1)).sqrt().max(1.0);
+            glyphs.push((x1, y1, (f.0 - x1) / fl, (f.1 - y1) / fl, rel.left));
+            glyphs.push((x2, y2, (l.0 - x2) / ll, (l.1 - y2) / ll, rel.right));
+            if !rel.label.is_empty() {
+                let mid = rel.waypoints[rel.waypoints.len() / 2];
+                labels.push((mid.0, mid.1 - 11.0, rel.label.clone()));
+            }
+            ri += 1;
+            continue;
         }
         svg.push_str(&format!(
             "<line class=\"er-rel\"{} x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\"/>\n",
@@ -19315,8 +19584,14 @@ fn sg_minimize(
     let mut pos = sg_positions(&order, layer, max_layer);
     let mut best = order.clone();
     let mut best_c = sg_crossings(&order, layer, edges);
+    // Adaptive sweeps (v0.7.0): alternate barycenter/median keys in
+    // both directions with a transpose (adjacent-swap) pass after
+    // each, keeping the best ordering seen. Runs at least the old 8
+    // sweeps, continues up to 24 while crossings keep improving, and
+    // stops early after 4 stale sweeps past the minimum (or at 0).
+    let mut stale = 0usize;
     let mut sweep = 0usize;
-    while sweep < 8 {
+    while sweep < 24 {
         let down = sweep % 2 == 0;
         let median = (sweep / 2) % 2 == 1;
         let mut li = 0usize;
@@ -19381,7 +19656,7 @@ fn sg_minimize(
                 s2 += 1;
             }
         }
-        // Adjacent-swap local improvement within each layer.
+        // Transpose: adjacent-swap local improvement within each layer.
         let mut improved = true;
         let mut guard = 0usize;
         while improved && guard < 4 {
@@ -19411,8 +19686,11 @@ fn sg_minimize(
         if c < best_c {
             best_c = c;
             best = order.clone();
+            stale = 0;
+        } else {
+            stale += 1;
         }
-        if best_c == 0 {
+        if best_c == 0 || (sweep >= 7 && stale >= 4) {
             break;
         }
         sweep += 1;
@@ -19442,6 +19720,91 @@ fn sg_order_real(n: usize, layers: &Vec<usize>, edges: &Vec<(usize, usize)>) -> 
         }
     }
     real
+}
+
+/// Full dummy-node pipeline for class/state/ER (v0.7.0): expand long
+/// edges into dummy items, minimize crossings over real+dummy items,
+/// grid-place everything (dummies are 2px items with narrow gaps),
+/// and return real-box top-left positions plus, per input edge, the
+/// dummy centres its polyline should route through (in from->to
+/// order). Edges spanning one layer get no waypoints.
+fn sg_layout(
+    n: usize,
+    layers: &Vec<usize>,
+    edges: &Vec<(usize, usize)>,
+    ws: &Vec<f64>,
+    hs: &Vec<f64>,
+    horizontal: bool,
+    reverse: bool,
+    gap_cross: f64,
+    gap_axis: f64,
+) -> (Vec<(f64, f64)>, Vec<Vec<(f64, f64)>>, f64, f64) {
+    let (item_layer, exp_edges, dummies) = sg_expand(layers, edges);
+    let m = item_layer.len();
+    let mut order: Vec<usize> = (0..m).collect();
+    let mut a = 1usize;
+    while a < order.len() {
+        let mut b = a;
+        while b > 0 && item_layer[order[b - 1]] > item_layer[order[b]] {
+            order.swap(b - 1, b);
+            b -= 1;
+        }
+        a += 1;
+    }
+    let order = sg_minimize(order, &item_layer, &exp_edges);
+    let mut iws: Vec<f64> = Vec::new();
+    let mut ihs: Vec<f64> = Vec::new();
+    let mut i = 0usize;
+    while i < m {
+        if i < n {
+            iws.push(ws[i]);
+            ihs.push(hs[i]);
+        } else {
+            iws.push(2.0);
+            ihs.push(2.0);
+        }
+        i += 1;
+    }
+    let (pos, w, h) = cls_grid(
+        &item_layer, &iws, &ihs, horizontal, reverse, gap_cross, gap_axis, &order,
+    );
+    let mut real_pos: Vec<(f64, f64)> = Vec::new();
+    let mut j = 0usize;
+    while j < n {
+        real_pos.push(pos[j]);
+        j += 1;
+    }
+    let mut waypoints: Vec<Vec<(f64, f64)>> = Vec::new();
+    for chain in dummies.iter() {
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        for &dummy in chain.iter() {
+            pts.push((pos[dummy].0 + 1.0, pos[dummy].1 + 1.0));
+        }
+        waypoints.push(pts);
+    }
+    (real_pos, waypoints, w, h)
+}
+
+/// Polyline path through dummy waypoints between two boxes: border
+/// point toward the first waypoint, through each waypoint, into the
+/// target border. Returns (path_d, label_x, label_y, sx, sy, tx, ty)
+/// like cls_edge_geom.
+fn cls_waypoint_geom(
+    x1: f64, y1: f64, w1: f64, h1: f64,
+    x2: f64, y2: f64, w2: f64, h2: f64,
+    waypoints: &Vec<(f64, f64)>,
+) -> (String, f64, f64, f64, f64, f64, f64) {
+    let first = waypoints[0];
+    let last = waypoints[waypoints.len() - 1];
+    let (sx, sy) = cls_border_point(x1, y1, w1, h1, first.0, first.1);
+    let (tx, ty) = cls_border_point(x2, y2, w2, h2, last.0, last.1);
+    let mut d = format!("M {} {}", fmt(sx), fmt(sy));
+    for &(wx, wy) in waypoints.iter() {
+        d.push_str(&format!(" L {} {}", fmt(wx), fmt(wy)));
+    }
+    d.push_str(&format!(" L {} {}", fmt(tx), fmt(ty)));
+    let mid = waypoints[waypoints.len() / 2];
+    (d, mid.0, mid.1, sx, sy, tx, ty)
 }
 
 /// Normalise a flowchart.curve directive value.
@@ -19509,7 +19872,8 @@ fn validate_source(source: &str) -> Result<(), String> {
         "C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment",
         "requirementDiagram", "packet-beta", "packet", "architecture-beta",
         "architecture", "radar-beta", "radar", "treemap-beta", "treemap",
-        "zenuml",
+        "zenuml", "venn-beta", "ishikawa-beta", "ishikawa",
+        "treeView-beta", "wardley-beta",
     ];
     let mut header = String::new();
     let mut header_line = 1usize;
@@ -20591,6 +20955,1165 @@ pub fn render_treemap(source: &str) -> Result<String, String> {
     Ok(svg)
 }
 
+
+// ---------- venn / ishikawa / treeView / wardley (v0.7.0) ----------
+// Four beta diagram types. Deterministic Vec-order layouts, palette
+// tokens shared with the other renderers so themes recolor them.
+
+fn nv_front_title(source: &str) -> String {
+    let mut in_fm = false;
+    let mut seen = false;
+    for line in source.lines() {
+        let t = line.trim();
+        if !seen && t == "---" {
+            in_fm = true;
+            seen = true;
+            continue;
+        }
+        if in_fm {
+            if t == "---" {
+                break;
+            }
+            if let Some(rest) = t.strip_prefix("title:") {
+                return clean_label(rest.trim().trim_matches('"').trim_matches('\''));
+            }
+        } else if !t.is_empty() {
+            break;
+        }
+    }
+    String::new()
+}
+
+/// Body lines after the header: (indent in spaces, trimmed text).
+/// Front matter, %% comments/directives and blank lines are dropped.
+fn nv_lines(source: &str) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut in_fm = false;
+    let mut seen_any = false;
+    let mut header_done = false;
+    for line in source.lines() {
+        let t = line.trim();
+        if !seen_any && t == "---" {
+            in_fm = true;
+            seen_any = true;
+            continue;
+        }
+        if in_fm {
+            if t == "---" {
+                in_fm = false;
+            }
+            continue;
+        }
+        if t.is_empty() || t.starts_with("%%") {
+            continue;
+        }
+        seen_any = true;
+        if !header_done {
+            header_done = true;
+            continue;
+        }
+        let mut indent = 0usize;
+        for c in line.chars() {
+            if c == ' ' {
+                indent += 1;
+            } else if c == '\t' {
+                indent += 4;
+            } else {
+                break;
+            }
+        }
+        out.push((indent, t.to_string()));
+    }
+    out
+}
+
+fn nv_unquote(s: &str) -> String {
+    let t = s.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        clean_label(&t[1..t.len() - 1])
+    } else {
+        clean_label(t)
+    }
+}
+
+fn nv_num(s: &str) -> f64 {
+    s.trim().trim_end_matches(',').parse::<f64>().unwrap_or(0.0)
+}
+
+fn nv_text_w(s: &str, per: f64) -> f64 {
+    s.chars().count() as f64 * per
+}
+
+fn nv_open(width: f64, height: f64, style: &str, title: &str) -> String {
+    let mut svg = String::new();
+    svg.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" width=\"100%\" height=\"100%\" role=\"img\">\n",
+        fmt(width), fmt(height)
+    ));
+    if !title.is_empty() {
+        svg.push_str(&format!("<title>{}</title>\n", esc(title)));
+    }
+    svg.push_str("<style>\n");
+    svg.push_str(style);
+    svg.push_str("</style>\n");
+    svg.push_str(&format!(
+        "<rect x=\"0\" y=\"0\" width=\"{}\" height=\"{}\" fill=\"#ffffff\"/>\n",
+        fmt(width), fmt(height)
+    ));
+    svg
+}
+
+fn nv_title_text(svg: &mut String, title: &str, cx: f64, class: &str) {
+    if !title.is_empty() {
+        svg.push_str(&format!(
+            "<text class=\"{}\" x=\"{}\" y=\"28\">{}</text>\n",
+            class, fmt(cx), esc(title)
+        ));
+    }
+}
+
+// ----- venn-beta -----
+
+fn vn_style_prop(styles: &Vec<(String, String)>, target: &str, prop: &str) -> String {
+    let mut found = String::new();
+    for (t, props) in styles.iter() {
+        if t == target {
+            for part in props.split(',') {
+                let kv: Vec<&str> = part.splitn(2, ':').collect();
+                if kv.len() == 2 && kv[0].trim() == prop {
+                    found = kv[1].trim().to_string();
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Parse `id["label"]:size` (label and size optional, spaces allowed).
+fn vn_spec(rest: &str) -> (String, String, f64) {
+    let mut id_part = rest.trim().to_string();
+    let mut label = String::new();
+    let mut size = 0.0f64;
+    if let Some(open) = rest.find('[') {
+        if let Some(close_rel) = rest[open..].find(']') {
+            let close = open + close_rel;
+            label = nv_unquote(&rest[open + 1..close]);
+            id_part = rest[..open].trim().to_string();
+            let tail = rest[close + 1..].trim();
+            if let Some(sz) = tail.strip_prefix(':') {
+                size = nv_num(sz);
+            }
+        }
+    } else if let Some(colon) = rest.rfind(':') {
+        let tail = rest[colon + 1..].trim();
+        if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            size = nv_num(tail);
+            id_part = rest[..colon].trim().to_string();
+        }
+    }
+    (nv_unquote(&id_part), label, size)
+}
+
+pub fn render_venn(source: &str) -> Result<String, String> {
+    let mut title = nv_front_title(source);
+    // (id, label, size)
+    let mut sets: Vec<(String, String, f64)> = Vec::new();
+    // (member ids, label, size)
+    let mut unions: Vec<(Vec<String>, String, f64)> = Vec::new();
+    // (target key, text id, label)
+    let mut texts: Vec<(String, String, String)> = Vec::new();
+    let mut styles: Vec<(String, String)> = Vec::new();
+    let mut last_target = String::new();
+    for (_indent, line) in nv_lines(source) {
+        if let Some(rest) = line.strip_prefix("title ") {
+            title = nv_unquote(rest);
+        } else if let Some(rest) = line.strip_prefix("set ") {
+            let (id, label, size) = vn_spec(rest);
+            if id.is_empty() {
+                continue;
+            }
+            let label = if label.is_empty() { id.clone() } else { label };
+            match sets.iter_mut().find(|s| s.0 == id) {
+                Some(existing) => {
+                    existing.1 = label;
+                    if size > 0.0 {
+                        existing.2 = size;
+                    }
+                }
+                None => sets.push((id.clone(), label, size)),
+            }
+            last_target = id;
+        } else if let Some(rest) = line.strip_prefix("union ") {
+            let (ids_part, label, size) = vn_spec(rest);
+            let ids: Vec<String> = ids_part
+                .split(',')
+                .map(|s| nv_unquote(s))
+                .filter(|s| !s.is_empty())
+                .collect();
+            if ids.len() < 2 {
+                continue;
+            }
+            last_target = ids.join(",");
+            unions.push((ids, label, size));
+        } else if let Some(rest) = line.strip_prefix("text ") {
+            let (id, label, _size) = vn_spec(rest);
+            let label = if label.is_empty() { id.clone() } else { label };
+            if !last_target.is_empty() {
+                texts.push((last_target.clone(), id, label));
+            }
+        } else if let Some(rest) = line.strip_prefix("style ") {
+            let rest = rest.trim();
+            if let Some(sp) = rest.find(char::is_whitespace) {
+                let target = rest[..sp].trim().to_string();
+                let props = rest[sp..].trim().to_string();
+                styles.push((target, props));
+            }
+        }
+        // accTitle/accDescr and unknown lines are ignored.
+    }
+    if sets.is_empty() {
+        return Err("venn-beta: no sets found in input".to_string());
+    }
+    let n = sets.len();
+    let max_size = sets.iter().map(|s| s.2).fold(0.0f64, f64::max);
+    let mut radii: Vec<f64> = Vec::new();
+    for s in sets.iter() {
+        let r = if max_size > 0.0 && s.2 > 0.0 {
+            (118.0 * (s.2 / max_size).sqrt()).clamp(58.0, 138.0)
+        } else if n > 3 {
+            96.0
+        } else {
+            118.0
+        };
+        radii.push(r);
+    }
+    // Centres relative to the diagram centroid.
+    let mut centres: Vec<(f64, f64)> = Vec::new();
+    if n == 1 {
+        centres.push((0.0, 0.0));
+    } else if n == 2 {
+        let d = (radii[0] + radii[1]) * 0.34;
+        centres.push((-d, 0.0));
+        centres.push((d, 0.0));
+    } else if n == 3 {
+        let d = 86.0;
+        centres.push((0.0, -d * 0.72));
+        centres.push((-d, d * 0.58));
+        centres.push((d, d * 0.58));
+    } else {
+        let ring = 150.0 + n as f64 * 14.0;
+        let mut i = 0usize;
+        while i < n {
+            let ang = -std::f64::consts::FRAC_PI_2
+                + i as f64 * 2.0 * std::f64::consts::PI / n as f64;
+            centres.push((ring * ang.cos(), ring * ang.sin()));
+            i += 1;
+        }
+    }
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut i = 0usize;
+    while i < n {
+        min_x = min_x.min(centres[i].0 - radii[i]);
+        max_x = max_x.max(centres[i].0 + radii[i]);
+        min_y = min_y.min(centres[i].1 - radii[i]);
+        max_y = max_y.max(centres[i].1 + radii[i]);
+        i += 1;
+    }
+    let title_h = if title.is_empty() { 0.0 } else { 44.0 };
+    let pad = 28.0;
+    let width = (max_x - min_x) + pad * 2.0;
+    let height = (max_y - min_y) + pad * 2.0 + title_h;
+    let ox = pad - min_x;
+    let oy = pad + title_h - min_y;
+    let style = concat!(
+        ".vn-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:18px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n",
+        ".vn-set{stroke-width:1.8}\n",
+        ".vn-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n",
+        ".vn-union-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n",
+        ".vn-text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#334155;text-anchor:middle;dominant-baseline:central}\n",
+    );
+    let mut svg = nv_open(width, height, style, &title);
+    nv_title_text(&mut svg, &title, width / 2.0, "vn-title");
+    let palette = ["#93c5fd", "#fca5a5", "#86efac", "#fcd34d", "#c4b5fd", "#67e8f9", "#f9a8d4", "#fdba74"];
+    let strokes = ["#2563eb", "#dc2626", "#16a34a", "#d97706", "#7c3aed", "#0891b2", "#db2777", "#ea580c"];
+    let mut label_pos: Vec<(String, f64, f64)> = Vec::new();
+    let mut i2 = 0usize;
+    while i2 < n {
+        let (id, label, _size) = sets[i2].clone();
+        let cx = centres[i2].0 + ox;
+        let cy = centres[i2].1 + oy;
+        let fill = vn_style_prop(&styles, &id, "fill");
+        let fill = if fill.is_empty() { palette[i2 % palette.len()].to_string() } else { fill };
+        let stroke = vn_style_prop(&styles, &id, "stroke");
+        let stroke = if stroke.is_empty() { strokes[i2 % strokes.len()].to_string() } else { stroke };
+        let opacity = vn_style_prop(&styles, &id, "fill-opacity");
+        let opacity = if opacity.is_empty() { "0.45".to_string() } else { opacity };
+        let sw = vn_style_prop(&styles, &id, "stroke-width");
+        let sw_attr = if sw.is_empty() { String::new() } else { format!(" stroke-width=\"{}\"", esc(&sw)) };
+        svg.push_str(&format!(
+            "<circle class=\"vn-set\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\" fill-opacity=\"{}\" stroke=\"{}\"{} />\n",
+            fmt(cx), fmt(cy), fmt(radii[i2]), esc(&fill), esc(&opacity), esc(&stroke), sw_attr
+        ));
+        // Label in the non-overlapping part: away from the centroid.
+        let (dx, dy) = (centres[i2].0, centres[i2].1);
+        let len = (dx * dx + dy * dy).sqrt();
+        let (lx, ly) = if len < 1.0 {
+            (cx, cy - radii[i2] * 0.45)
+        } else {
+            (
+                cx + dx / len * radii[i2] * 0.52,
+                cy + dy / len * radii[i2] * 0.52,
+            )
+        };
+        label_pos.push((id, lx, ly));
+        let color = vn_style_prop(&styles, &sets[i2].0, "color");
+        let color_attr = if color.is_empty() {
+            String::new()
+        } else {
+            format!(" style=\"fill:{}\"", esc(&color))
+        };
+        svg.push_str(&format!(
+            "<text class=\"vn-label\"{} x=\"{}\" y=\"{}\">{}</text>\n",
+            color_attr, fmt(lx), fmt(ly), esc(&label)
+        ));
+        i2 += 1;
+    }
+    // Union labels at the centroid of member centres.
+    for (ids, label, size) in unions.iter() {
+        let key = ids.join(",");
+        let (mut sx, mut sy, mut found) = (0.0f64, 0.0f64, 0usize);
+        for id in ids.iter() {
+            if let Some(idx) = sets.iter().position(|s| &s.0 == id) {
+                sx += centres[idx].0 + ox;
+                sy += centres[idx].1 + oy;
+                found += 1;
+            }
+        }
+        if found == 0 {
+            continue;
+        }
+        let (cx, cy) = (sx / found as f64, sy / found as f64 + if found >= 3 { 18.0 } else { -8.0 });
+        label_pos.push((key.clone(), cx, cy));
+        let text = if !label.is_empty() {
+            label.clone()
+        } else if *size > 0.0 {
+            fmt(*size)
+        } else {
+            String::new()
+        };
+        if !text.is_empty() {
+            let color = vn_style_prop(&styles, &key, "color");
+            let color_attr = if color.is_empty() {
+                String::new()
+            } else {
+                format!(" style=\"fill:{}\"", esc(&color))
+            };
+            svg.push_str(&format!(
+                "<text class=\"vn-union-label\"{} x=\"{}\" y=\"{}\">{}</text>\n",
+                color_attr, fmt(cx), fmt(cy), esc(&text)
+            ));
+        }
+    }
+    // Text items stacked under their set/union label.
+    let mut stack: Vec<(String, usize)> = Vec::new();
+    for (target, id, label) in texts.iter() {
+        let base = label_pos.iter().find(|p| &p.0 == target);
+        let (bx, by) = match base {
+            Some(p) => (p.1, p.2),
+            None => continue,
+        };
+        let count = match stack.iter_mut().find(|s| &s.0 == target) {
+            Some(s) => {
+                s.1 += 1;
+                s.1
+            }
+            None => {
+                stack.push((target.clone(), 1));
+                1
+            }
+        };
+        let color = vn_style_prop(&styles, id, "color");
+        let color_attr = if color.is_empty() {
+            String::new()
+        } else {
+            format!(" style=\"fill:{}\"", esc(&color))
+        };
+        svg.push_str(&format!(
+            "<text class=\"vn-text\"{} x=\"{}\" y=\"{}\">{}</text>\n",
+            color_attr, fmt(bx), fmt(by + 20.0 + (count - 1) as f64 * 17.0), esc(label)
+        ));
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+// ----- ishikawa-beta -----
+
+pub fn render_ishikawa(source: &str) -> Result<String, String> {
+    let lines = nv_lines(source);
+    if lines.is_empty() {
+        return Err("ishikawa-beta: no effect line found in input".to_string());
+    }
+    let root = clean_label(&lines[0].1);
+    // Tree of causes: (label, depth, parent index or -1).
+    let mut nodes: Vec<(String, usize, i32)> = Vec::new();
+    let mut stack: Vec<(usize, usize)> = Vec::new(); // (indent, node idx)
+    for (indent, text) in lines.iter().skip(1) {
+        let label = clean_label(text);
+        if label.is_empty() {
+            continue;
+        }
+        while let Some(&(ind, _)) = stack.last() {
+            if ind >= *indent {
+                stack.pop();
+            } else {
+                break;
+            }
+        }
+        let (depth, parent) = match stack.last() {
+            Some(&(_, p)) => (nodes[p].1 + 1, p as i32),
+            None => (0, -1),
+        };
+        nodes.push((label, depth, parent));
+        stack.push((*indent, nodes.len() - 1));
+    }
+    let categories: Vec<usize> = (0..nodes.len()).filter(|&i| nodes[i].1 == 0).collect();
+    // Flattened descendants per category, in source order.
+    let mut cat_rows: Vec<Vec<usize>> = Vec::new();
+    for &cat in categories.iter() {
+        let mut rows: Vec<usize> = Vec::new();
+        let mut i = cat + 1;
+        while i < nodes.len() && nodes[i].1 > 0 {
+            rows.push(i);
+            i += 1;
+        }
+        cat_rows.push(rows);
+    }
+    let max_rows = cat_rows.iter().map(|r| r.len()).max().unwrap_or(0);
+    let bone_len = (110.0 + max_rows as f64 * 30.0).clamp(130.0, 340.0);
+    let head_lines = cls_wrap(&root, 18);
+    let head_w = head_lines
+        .iter()
+        .map(|l| nv_text_w(l, 8.6))
+        .fold(0.0f64, f64::max)
+        + 36.0;
+    let head_h = (head_lines.len() as f64 * 20.0 + 28.0).max(64.0);
+    let ncat = categories.len().max(1);
+    let spine_len = (ncat as f64 * 190.0).max(380.0);
+    let width = spine_len + head_w + 150.0;
+    let height = bone_len * 2.0 + 130.0;
+    let spine_y = height / 2.0;
+    let spine_x0 = 120.0;
+    let head_x = spine_x0 + spine_len;
+    let style = concat!(
+        ".ik-spine{stroke:#334155;stroke-width:2.4;fill:none}\n",
+        ".ik-bone{stroke:#64748b;stroke-width:1.8;fill:none}\n",
+        ".ik-branch{stroke:#94a3b8;stroke-width:1.2;fill:none}\n",
+        ".ik-head{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.8}\n",
+        ".ik-head-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:16px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n",
+        ".ik-cat{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;font-weight:700;fill:#1e1b4b;dominant-baseline:central}\n",
+        ".ik-cause{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;fill:#334155;text-anchor:end;dominant-baseline:central}\n",
+    );
+    let mut svg = nv_open(width, height, style, &root);
+    // Spine with arrowhead into the head box.
+    svg.push_str(&format!(
+        "<path class=\"ik-spine\" d=\"M {} {} L {} {}\"/>\n",
+        fmt(spine_x0 - 70.0), fmt(spine_y), fmt(head_x), fmt(spine_y)
+    ));
+    svg.push_str(&format!(
+        "<polygon points=\"{},{} {},{} {},{}\" fill=\"#334155\"/>\n",
+        fmt(head_x), fmt(spine_y),
+        fmt(head_x - 14.0), fmt(spine_y - 6.0),
+        fmt(head_x - 14.0), fmt(spine_y + 6.0)
+    ));
+    let mut ci = 0usize;
+    while ci < categories.len() {
+        let top = ci % 2 == 0;
+        let dir = if top { -1.0 } else { 1.0 };
+        let sx = spine_x0 + spine_len * (ci as f64 + 0.72) / ncat as f64;
+        let ex = sx - 96.0;
+        let ey = spine_y + dir * bone_len;
+        svg.push_str(&format!(
+            "<path class=\"ik-bone\" d=\"M {} {} L {} {}\"/>\n",
+            fmt(sx), fmt(spine_y), fmt(ex), fmt(ey)
+        ));
+        let cat_label = nodes[categories[ci]].0.clone();
+        svg.push_str(&format!(
+            "<text class=\"ik-cat\" x=\"{}\" y=\"{}\" text-anchor=\"middle\">{}</text>\n",
+            fmt(ex - 6.0), fmt(ey + dir * 18.0), esc(&cat_label)
+        ));
+        let rows = &cat_rows[ci];
+        let mut ri = 0usize;
+        while ri < rows.len() {
+            let node = &nodes[rows[ri]];
+            let t = (ri as f64 + 1.0) / (rows.len() as f64 + 1.0);
+            let bx = sx + (ex - sx) * t;
+            let by = spine_y + (ey - spine_y) * t;
+            let branch = 40.0 + (node.1 - 1) as f64 * 22.0;
+            svg.push_str(&format!(
+                "<path class=\"ik-branch\" d=\"M {} {} L {} {}\"/>\n",
+                fmt(bx), fmt(by), fmt(bx - branch), fmt(by)
+            ));
+            svg.push_str(&format!(
+                "<text class=\"ik-cause\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(bx - branch - 6.0), fmt(by), esc(&node.0)
+            ));
+            ri += 1;
+        }
+        ci += 1;
+    }
+    svg.push_str(&format!(
+        "<rect class=\"ik-head\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"10\"/>\n",
+        fmt(head_x), fmt(spine_y - head_h / 2.0), fmt(head_w), fmt(head_h)
+    ));
+    let mut li = 0usize;
+    while li < head_lines.len() {
+        svg.push_str(&format!(
+            "<text class=\"ik-head-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+            fmt(head_x + head_w / 2.0),
+            fmt(spine_y + (li as f64 - (head_lines.len() - 1) as f64 / 2.0) * 20.0),
+            esc(&head_lines[li])
+        ));
+        li += 1;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+// ----- treeView-beta -----
+
+pub fn render_treeview(source: &str) -> Result<String, String> {
+    let title = nv_front_title(source);
+    // (depth, label, description, highlight, icon)
+    let mut entries: Vec<(usize, String, String, bool, String)> = Vec::new();
+    let mut indent_stack: Vec<usize> = Vec::new();
+    for (indent, text) in nv_lines(source) {
+        let mut raw = text.clone();
+        let mut depth: Option<usize> = None;
+        // Box-drawing form: ├── / └── / ┣━━ / ┗━━ with │ guides.
+        for branch in ["├──", "└──", "┣━━", "┗━━"] {
+            if let Some(pos) = raw.find(branch) {
+                let col = raw[..pos].chars().count();
+                depth = Some((col + 2) / 4);
+                raw = raw[pos + branch.len()..].trim().to_string();
+                break;
+            }
+        }
+        if depth.is_none() {
+            if raw.starts_with("accTitle:") || raw.starts_with("accDescr:") {
+                continue;
+            }
+            while let Some(&ind) = indent_stack.last() {
+                if ind >= indent {
+                    indent_stack.pop();
+                } else {
+                    break;
+                }
+            }
+            depth = Some(indent_stack.len());
+            indent_stack.push(indent);
+        }
+        let mut desc = String::new();
+        if let Some(pos) = raw.find("##") {
+            desc = clean_label(&raw[pos + 2..]);
+            raw = raw[..pos].trim().to_string();
+        }
+        let mut icon = String::new();
+        if let Some(pos) = raw.find("icon(") {
+            if let Some(close_rel) = raw[pos..].find(')') {
+                icon = raw[pos + 5..pos + close_rel].trim().to_string();
+                raw = format!("{}{}", &raw[..pos], &raw[pos + close_rel + 1..])
+                    .trim()
+                    .to_string();
+            }
+        }
+        let mut highlight = false;
+        if let Some(pos) = raw.find(":::") {
+            let class = raw[pos + 3..].trim().to_string();
+            highlight = class.split_whitespace().any(|c| c == "highlight");
+            raw = raw[..pos].trim().to_string();
+        }
+        let label = nv_unquote(&raw);
+        if label.is_empty() {
+            continue;
+        }
+        entries.push((depth.unwrap_or(0), label, desc, highlight, icon));
+    }
+    if entries.is_empty() {
+        return Err("treeView-beta: no entries found in input".to_string());
+    }
+    let row_h = 27.0;
+    let title_h = if title.is_empty() { 18.0 } else { 52.0 };
+    let mut width = 260.0f64;
+    for (depth, label, desc, _hl, _icon) in entries.iter() {
+        let w = 46.0 + *depth as f64 * 24.0 + nv_text_w(label, 8.2)
+            + if desc.is_empty() { 0.0 } else { nv_text_w(desc, 7.2) + 18.0 }
+            + 30.0;
+        if w > width {
+            width = w;
+        }
+    }
+    let height = title_h + entries.len() as f64 * row_h + 18.0;
+    let style = concat!(
+        ".tv-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:17px;font-weight:700;fill:#1e1b4b;dominant-baseline:central}\n",
+        ".tv-guide{stroke:#cbd5e1;stroke-width:1.2;fill:none}\n",
+        ".tv-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;dominant-baseline:central}\n",
+        ".tv-dir{font-weight:700}\n",
+        ".tv-desc{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;font-style:italic;fill:#64748b;dominant-baseline:central}\n",
+        ".tv-highlight{fill:#fef9c3;stroke:#ca8a04;stroke-width:1}\n",
+        ".tv-icon{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.2}\n",
+    );
+    let mut svg = nv_open(width, height, style, &title);
+    if !title.is_empty() {
+        svg.push_str(&format!(
+            "<text class=\"tv-title\" x=\"24\" y=\"28\">{}</text>\n",
+            esc(&title)
+        ));
+    }
+    let row_y = |i: usize| title_h + i as f64 * row_h + row_h / 2.0;
+    // Guide lines from each entry up to its parent row.
+    let mut i = 0usize;
+    while i < entries.len() {
+        let depth = entries[i].0;
+        if depth > 0 {
+            let mut parent: Option<usize> = None;
+            let mut j = i;
+            while j > 0 {
+                j -= 1;
+                if entries[j].0 == depth - 1 {
+                    parent = Some(j);
+                    break;
+                }
+                if entries[j].0 < depth - 1 {
+                    break;
+                }
+            }
+            let gx = 24.0 + (depth - 1) as f64 * 24.0 + 7.0;
+            let top = parent.map(|p| row_y(p)).unwrap_or(title_h);
+            svg.push_str(&format!(
+                "<path class=\"tv-guide\" d=\"M {} {} L {} {} L {} {}\"/>\n",
+                fmt(gx), fmt(top), fmt(gx), fmt(row_y(i)),
+                fmt(24.0 + depth as f64 * 24.0), fmt(row_y(i))
+            ));
+        }
+        i += 1;
+    }
+    let mut i2 = 0usize;
+    while i2 < entries.len() {
+        let (depth, label, desc, highlight, icon) = entries[i2].clone();
+        let x = 24.0 + depth as f64 * 24.0;
+        let y = row_y(i2);
+        let is_dir = label.ends_with('/');
+        if highlight {
+            svg.push_str(&format!(
+                "<rect class=\"tv-highlight\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"23\" rx=\"5\"/>\n",
+                fmt(x - 4.0), fmt(y - 11.5),
+                fmt(nv_text_w(&label, 8.2) + 34.0)
+            ));
+        }
+        let show_icon = icon != "none" && !icon.is_empty() || icon.is_empty();
+        if show_icon && icon != "none" {
+            if is_dir || icon == "folder" {
+                svg.push_str(&format!(
+                    "<path class=\"tv-icon\" d=\"M {} {} h 6 l 2.5 3 h 7.5 v 8 h -16 z\"/>\n",
+                    fmt(x + 2.0), fmt(y - 6.0)
+                ));
+            } else if icon.is_empty() || icon == "file" {
+                svg.push_str(&format!(
+                    "<rect class=\"tv-icon\" x=\"{}\" y=\"{}\" width=\"12\" height=\"15\" rx=\"2\"/>\n",
+                    fmt(x + 3.0), fmt(y - 7.5)
+                ));
+            } else {
+                // Custom icon pack name: generic diamond marker.
+                svg.push_str(&format!(
+                    "<polygon class=\"tv-icon\" points=\"{},{} {},{} {},{} {},{}\"/>\n",
+                    fmt(x + 9.0), fmt(y - 8.0), fmt(x + 16.0), fmt(y),
+                    fmt(x + 9.0), fmt(y + 8.0), fmt(x + 2.0), fmt(y)
+                ));
+            }
+        }
+        let class = if is_dir { "tv-label tv-dir" } else { "tv-label" };
+        svg.push_str(&format!(
+            "<text class=\"{}\" x=\"{}\" y=\"{}\">{}</text>\n",
+            class, fmt(x + 22.0), fmt(y), esc(&label)
+        ));
+        if !desc.is_empty() {
+            svg.push_str(&format!(
+                "<text class=\"tv-desc\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(x + 22.0 + nv_text_w(&label, 8.2) + 14.0), fmt(y), esc(&desc)
+            ));
+        }
+        i2 += 1;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+// ----- wardley-beta -----
+
+fn wd_coords(s: &str) -> Vec<f64> {
+    s.trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .trim_start_matches('(')
+        .trim_end_matches(')')
+        .split(',')
+        .map(|p| nv_num(p))
+        .collect()
+}
+
+pub fn render_wardley(source: &str) -> Result<String, String> {
+    let mut title = nv_front_title(source);
+    let (mut width, mut height) = (1100.0f64, 600.0f64);
+    // (name, visibility, evolution, label dx, label dy, decorators, anchor, pipeline parent)
+    let mut comps: Vec<(String, f64, f64, f64, f64, String, bool, String)> = Vec::new();
+    // (from, to, label, dashed, flow: 0 none, 1 forward, -1 reverse, 2 both)
+    let mut links: Vec<(String, String, String, bool, i32)> = Vec::new();
+    let mut evolves: Vec<(String, f64)> = Vec::new();
+    let mut notes: Vec<(String, f64, f64)> = Vec::new();
+    let mut stages: Vec<(String, f64)> = Vec::new(); // (label, right boundary)
+    let mut annotations: Vec<(String, f64, f64, String)> = Vec::new();
+    let mut accels: Vec<(String, f64, f64, bool)> = Vec::new();
+    let mut trends: Vec<(String, f64, f64)> = Vec::new();
+    let mut pipeline_parent = String::new();
+    for (_indent, line) in nv_lines(source) {
+        let line = line.trim_end_matches(';').trim().to_string();
+        if line == "}" {
+            pipeline_parent = String::new();
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("pipeline ") {
+            pipeline_parent = nv_unquote(rest.trim().trim_end_matches('{'));
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("title ") {
+            title = nv_unquote(rest);
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("size ") {
+            let c = wd_coords(rest);
+            if c.len() >= 2 {
+                width = c[0].clamp(560.0, 1600.0);
+                height = c[1].clamp(380.0, 1000.0);
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("evolution ") {
+            let parts: Vec<&str> = rest.split("->").collect();
+            let count = parts.len().max(1);
+            let mut bounds: Vec<f64> = Vec::new();
+            for (idx, part) in parts.iter().enumerate() {
+                let part = part.trim();
+                let (label, bound) = match part.rfind('@') {
+                    Some(at) => (part[..at].trim().to_string(), nv_num(&part[at + 1..])),
+                    None => (part.to_string(), (idx + 1) as f64 / count as f64),
+                };
+                let label = label.replace('/', " / ");
+                bounds.push(bound);
+                stages.push((clean_label(&label), bound));
+            }
+            continue;
+        }
+        let mut is_anchor = false;
+        let mut comp_rest: Option<String> = None;
+        if let Some(rest) = line.strip_prefix("component ") {
+            comp_rest = Some(rest.to_string());
+        } else if let Some(rest) = line.strip_prefix("anchor ") {
+            comp_rest = Some(rest.to_string());
+            is_anchor = true;
+        }
+        if let Some(rest) = comp_rest {
+            if let Some(open) = rest.find('[') {
+                if let Some(close_rel) = rest[open..].find(']') {
+                    let close = open + close_rel;
+                    let name = nv_unquote(&rest[..open]);
+                    let coords = wd_coords(&rest[open..=close]);
+                    let tail = &rest[close + 1..];
+                    let (vis, evo) = if !pipeline_parent.is_empty() && coords.len() == 1 {
+                        // Pipeline children share the parent visibility.
+                        let pvis = comps
+                            .iter()
+                            .find(|c| c.0 == pipeline_parent)
+                            .map(|c| c.1)
+                            .unwrap_or(0.5);
+                        (pvis, coords[0])
+                    } else if coords.len() >= 2 {
+                        (coords[0], coords[1])
+                    } else {
+                        (0.5, 0.5)
+                    };
+                    let (mut dx, mut dy) = (10.0f64, -10.0f64);
+                    if let Some(lp) = tail.find("label") {
+                        if let Some(lo) = tail[lp..].find('[') {
+                            if let Some(lc) = tail[lp + lo..].find(']') {
+                                let off = wd_coords(&tail[lp + lo..lp + lo + lc + 1]);
+                                if off.len() >= 2 {
+                                    dx = off[0];
+                                    dy = off[1];
+                                }
+                            }
+                        }
+                    }
+                    let mut decorators: Vec<String> = Vec::new();
+                    for dec in ["inertia", "build", "buy", "outsource", "market"] {
+                        if tail.contains(&format!("({})", dec)) {
+                            decorators.push(dec.to_string());
+                        }
+                    }
+                    if !name.is_empty() {
+                        comps.push((
+                            name, vis.clamp(0.0, 1.0), evo.clamp(0.0, 1.0),
+                            dx, dy, decorators.join(", "), is_anchor,
+                            pipeline_parent.clone(),
+                        ));
+                    }
+                    continue;
+                }
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("evolve ") {
+            let rest = rest.trim();
+            if let Some(sp) = rest.rfind(char::is_whitespace) {
+                let name = nv_unquote(&rest[..sp]);
+                let target = nv_num(&rest[sp..]);
+                evolves.push((name, target.clamp(0.0, 1.0)));
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("note ") {
+            if let Some(open) = rest.find('[') {
+                let text = nv_unquote(&rest[..open]);
+                let coords = wd_coords(&rest[open..]);
+                if coords.len() >= 2 {
+                    notes.push((text, coords[0].clamp(0.0, 1.0), coords[1].clamp(0.0, 1.0)));
+                }
+            }
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("annotation ") {
+            // annotation <n>,[vis, evo] "<text>"
+            if let Some(open) = rest.find('[') {
+                let num = rest[..open].trim().trim_end_matches(',').to_string();
+                if let Some(close_rel) = rest[open..].find(']') {
+                    let close = open + close_rel;
+                    let coords = wd_coords(&rest[open..=close]);
+                    let text = nv_unquote(&rest[close + 1..]);
+                    if coords.len() >= 2 {
+                        annotations.push((num, coords[0].clamp(0.0, 1.0), coords[1].clamp(0.0, 1.0), text));
+                    }
+                }
+            }
+            continue;
+        }
+        if line.starts_with("annotations") {
+            continue;
+        }
+        let mut accel: Option<(String, bool)> = None;
+        if let Some(rest) = line.strip_prefix("accelerator ") {
+            accel = Some((rest.to_string(), true));
+        } else if let Some(rest) = line.strip_prefix("deaccelerator ") {
+            accel = Some((rest.to_string(), false));
+        }
+        if let Some((rest, forward)) = accel {
+            if let Some(open) = rest.find('[') {
+                let text = nv_unquote(&rest[..open]);
+                let coords = wd_coords(&rest[open..]);
+                if coords.len() >= 2 {
+                    accels.push((text, coords[0].clamp(0.0, 1.0), coords[1].clamp(0.0, 1.0), forward));
+                }
+            }
+            continue;
+        }
+        if line.starts_with("accTitle:") || line.starts_with("accDescr:") {
+            continue;
+        }
+        if let Some(pos) = line.find("-.-") {
+            let name = nv_unquote(&line[..pos]);
+            let coords = wd_coords(&line[pos + 3..]);
+            if coords.len() >= 2 {
+                trends.push((name, coords[0].clamp(0.0, 1.0), coords[1].clamp(0.0, 1.0)));
+            }
+            continue;
+        }
+        // Links: A -> B, A --> B, A -.-> B, A +> B, A +< B, A +<> B,
+        // A +'text'> B, optional "; label" suffix.
+        let mut parsed_link = false;
+        for op in ["+<>", "-.->", "-->", "+>", "+<", "->"] {
+            if let Some(pos) = line.find(op) {
+                let from = nv_unquote(&line[..pos]);
+                let mut to_part = line[pos + op.len()..].trim().to_string();
+                let mut label = String::new();
+                if let Some(semi) = to_part.find(';') {
+                    label = clean_label(&to_part[semi + 1..]);
+                    to_part = to_part[..semi].trim().to_string();
+                }
+                // Strip a trailing %% comment.
+                if let Some(cpos) = to_part.find("%%") {
+                    to_part = to_part[..cpos].trim().to_string();
+                }
+                let to = nv_unquote(&to_part);
+                let flow = match op {
+                    "+>" => 1,
+                    "+<" => -1,
+                    "+<>" => 2,
+                    _ => 0,
+                };
+                if !from.is_empty() && !to.is_empty() {
+                    links.push((from, to, label, op == "-.->", flow));
+                    parsed_link = true;
+                }
+                break;
+            }
+        }
+        if parsed_link {
+            continue;
+        }
+        if let Some(pos) = line.find("+'") {
+            if let Some(end_rel) = line[pos..].find("'>") {
+                let from = nv_unquote(&line[..pos]);
+                let label = clean_label(&line[pos + 2..pos + end_rel]);
+                let to = nv_unquote(&line[pos + end_rel + 2..]);
+                if !from.is_empty() && !to.is_empty() {
+                    links.push((from, to, label, false, 1));
+                }
+            }
+        }
+    }
+    if comps.is_empty() {
+        return Err("wardley-beta: no components found in input".to_string());
+    }
+    if stages.is_empty() {
+        stages = vec![
+            ("Genesis".to_string(), 0.25),
+            ("Custom".to_string(), 0.5),
+            ("Product".to_string(), 0.75),
+            ("Commodity".to_string(), 1.0),
+        ];
+    }
+    let title_h = if title.is_empty() { 24.0 } else { 56.0 };
+    let (left, right, top, bottom) = (76.0, width - 36.0, title_h, height - 64.0);
+    let px = |evo: f64| left + evo.clamp(0.0, 1.0) * (right - left);
+    let py = |vis: f64| bottom - vis.clamp(0.0, 1.0) * (bottom - top);
+    let style = concat!(
+        ".wd-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:18px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}\n",
+        ".wd-band{fill:#f8fafc}\n",
+        ".wd-axis{stroke:#64748b;stroke-width:1.4;fill:none}\n",
+        ".wd-grid{stroke:#e2e8f0;stroke-width:1;fill:none}\n",
+        ".wd-stage{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569;text-anchor:middle;dominant-baseline:central}\n",
+        ".wd-axis-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569;text-anchor:middle;dominant-baseline:central}\n",
+        ".wd-link{stroke:#64748b;stroke-width:1.4;fill:none}\n",
+        ".wd-evolve{stroke:#d97706;stroke-width:1.6;stroke-dasharray:6 4;fill:none}\n",
+        ".wd-comp{fill:#ffffff;stroke:#4f46e5;stroke-width:1.8}\n",
+        ".wd-anchor{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.8}\n",
+        ".wd-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;fill:#1e1b4b;dominant-baseline:central}\n",
+        ".wd-decorator{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11px;font-style:italic;fill:#64748b;dominant-baseline:central}\n",
+        ".wd-note{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;font-style:italic;fill:#713f12}\n",
+        ".wd-note-box{fill:#fef9c3;stroke:#ca8a04;stroke-width:1}\n",
+        ".wd-pipeline{fill:none;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:5 4}\n",
+        ".wd-link-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;fill:#475569;text-anchor:middle;dominant-baseline:central}\n",
+    );
+    let mut svg = nv_open(width, height, style, &title);
+    svg.push_str("<defs><marker id=\"wd-arrow\" viewBox=\"0 0 12 10\" refX=\"11\" refY=\"5\" markerWidth=\"12\" markerHeight=\"10\" markerUnits=\"userSpaceOnUse\" orient=\"auto-start-reverse\"><path d=\"M11,5 L1,1 L1,9 Z\" fill=\"#64748b\"/></marker></defs>\n");
+    nv_title_text(&mut svg, &title, width / 2.0, "wd-title");
+    // Stage bands + labels.
+    let mut prev = 0.0f64;
+    let mut si = 0usize;
+    while si < stages.len() {
+        let (label, bound) = stages[si].clone();
+        if si % 2 == 0 {
+            svg.push_str(&format!(
+                "<rect class=\"wd-band\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"/>\n",
+                fmt(px(prev)), fmt(top), fmt(px(bound) - px(prev)), fmt(bottom - top)
+            ));
+        }
+        if bound < 1.0 {
+            svg.push_str(&format!(
+                "<path class=\"wd-grid\" d=\"M {} {} L {} {}\"/>\n",
+                fmt(px(bound)), fmt(top), fmt(px(bound)), fmt(bottom)
+            ));
+        }
+        svg.push_str(&format!(
+            "<text class=\"wd-stage\" x=\"{}\" y=\"{}\">{}</text>\n",
+            fmt((px(prev) + px(bound)) / 2.0), fmt(bottom + 20.0), esc(&label)
+        ));
+        prev = bound;
+        si += 1;
+    }
+    svg.push_str(&format!(
+        "<path class=\"wd-axis\" d=\"M {} {} L {} {} L {} {}\"/>\n",
+        fmt(left), fmt(top), fmt(left), fmt(bottom), fmt(right), fmt(bottom)
+    ));
+    svg.push_str(&format!(
+        "<text class=\"wd-axis-label\" x=\"{}\" y=\"{}\">Evolution</text>\n",
+        fmt((left + right) / 2.0), fmt(bottom + 44.0)
+    ));
+    svg.push_str(&format!(
+        "<text class=\"wd-axis-label\" transform=\"rotate(-90 {} {})\" x=\"{}\" y=\"{}\">Visibility</text>\n",
+        fmt(28.0), fmt((top + bottom) / 2.0), fmt(28.0), fmt((top + bottom) / 2.0)
+    ));
+    let find_comp = |name: &str| comps.iter().position(|c| c.0 == name);
+    // Pipeline boxes behind everything else.
+    let mut parents: Vec<String> = Vec::new();
+    for c in comps.iter() {
+        if !c.7.is_empty() && !parents.contains(&c.7) {
+            parents.push(c.7.clone());
+        }
+    }
+    for parent in parents.iter() {
+        let children: Vec<&(String, f64, f64, f64, f64, String, bool, String)> =
+            comps.iter().filter(|c| &c.7 == parent).collect();
+        if children.is_empty() {
+            continue;
+        }
+        let min_evo = children.iter().map(|c| c.2).fold(1.0f64, f64::min);
+        let max_evo = children.iter().map(|c| c.2).fold(0.0f64, f64::max);
+        let vis = children[0].1;
+        svg.push_str(&format!(
+            "<rect class=\"wd-pipeline\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"44\" rx=\"8\"/>\n",
+            fmt(px(min_evo) - 26.0), fmt(py(vis) - 22.0),
+            fmt(px(max_evo) - px(min_evo) + 52.0)
+        ));
+        svg.push_str(&format!(
+            "<text class=\"wd-decorator\" x=\"{}\" y=\"{}\">{}</text>\n",
+            fmt(px(min_evo) - 22.0), fmt(py(vis) - 30.0), esc(parent)
+        ));
+    }
+    // Links.
+    for (from, to, label, dashed, flow) in links.iter() {
+        let (a, b) = match (find_comp(from), find_comp(to)) {
+            (Some(a), Some(b)) => (a, b),
+            _ => continue,
+        };
+        let (x1, y1) = (px(comps[a].2), py(comps[a].1));
+        let (x2, y2) = (px(comps[b].2), py(comps[b].1));
+        let dash = if *dashed { " stroke-dasharray=\"6 4\"" } else { "" };
+        let marker_end = if *flow == 1 || *flow == 2 { " marker-end=\"url(#wd-arrow)\"" } else { "" };
+        let marker_start = if *flow == -1 || *flow == 2 { " marker-start=\"url(#wd-arrow)\"" } else { "" };
+        svg.push_str(&format!(
+            "<path class=\"wd-link\"{} d=\"M {} {} L {} {}\"{}{}/>\n",
+            dash, fmt(x1), fmt(y1), fmt(x2), fmt(y2), marker_start, marker_end
+        ));
+        if !label.is_empty() {
+            svg.push_str(&format!(
+                "<text class=\"wd-link-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt((x1 + x2) / 2.0), fmt((y1 + y2) / 2.0 - 9.0), esc(label)
+            ));
+        }
+    }
+    // Evolve arrows + trends.
+    for (name, target) in evolves.iter() {
+        if let Some(idx) = find_comp(name) {
+            let y = py(comps[idx].1);
+            svg.push_str(&format!(
+                "<path class=\"wd-evolve\" d=\"M {} {} L {} {}\" marker-end=\"url(#wd-arrow)\"/>\n",
+                fmt(px(comps[idx].2) + 9.0), fmt(y), fmt(px(*target)), fmt(y)
+            ));
+            svg.push_str(&format!(
+                "<circle cx=\"{}\" cy=\"{}\" r=\"5\" fill=\"#ffffff\" stroke=\"#d97706\" stroke-width=\"1.6\"/>\n",
+                fmt(px(*target)), fmt(y)
+            ));
+        }
+    }
+    for (name, tx, ty) in trends.iter() {
+        if let Some(idx) = find_comp(name) {
+            svg.push_str(&format!(
+                "<path class=\"wd-evolve\" d=\"M {} {} L {} {}\"/>\n",
+                fmt(px(comps[idx].2)), fmt(py(comps[idx].1)),
+                fmt(px(*tx)), fmt(py(1.0 - *ty))
+            ));
+        }
+    }
+    // Accelerators: labelled horizontal arrows near the top.
+    let mut ai = 0usize;
+    for (text, a, b, forward) in accels.iter() {
+        let y = top + 22.0 + ai as f64 * 26.0;
+        let (x1, x2) = if *forward { (px(*a), px(*b)) } else { (px(*b), px(*a)) };
+        svg.push_str(&format!(
+            "<path class=\"wd-evolve\" d=\"M {} {} L {} {}\" marker-end=\"url(#wd-arrow)\"/>\n",
+            fmt(x1), fmt(y), fmt(x2), fmt(y)
+        ));
+        svg.push_str(&format!(
+            "<text class=\"wd-decorator\" x=\"{}\" y=\"{}\">{}</text>\n",
+            fmt(x1.min(x2)), fmt(y - 10.0), esc(text)
+        ));
+        ai += 1;
+    }
+    // Components + anchors.
+    for (name, vis, evo, dx, dy, decorators, anchor, _parent) in comps.iter() {
+        let (x, y) = (px(*evo), py(*vis));
+        if *anchor {
+            svg.push_str(&format!(
+                "<rect class=\"wd-anchor\" x=\"{}\" y=\"{}\" width=\"14\" height=\"14\" rx=\"3\"/>\n",
+                fmt(x - 7.0), fmt(y - 7.0)
+            ));
+        } else {
+            svg.push_str(&format!(
+                "<circle class=\"wd-comp\" cx=\"{}\" cy=\"{}\" r=\"7\"/>\n",
+                fmt(x), fmt(y)
+            ));
+        }
+        if decorators.contains("inertia") {
+            svg.push_str(&format!(
+                "<path d=\"M {} {} L {} {}\" stroke=\"#334155\" stroke-width=\"3\"/>\n",
+                fmt(x + 11.0), fmt(y - 10.0), fmt(x + 11.0), fmt(y + 10.0)
+            ));
+        }
+        svg.push_str(&format!(
+            "<text class=\"wd-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+            fmt(x + dx), fmt(y + dy), esc(name)
+        ));
+        let dec = decorators.replace("inertia", "").trim_matches(|c| c == ',' || c == ' ').to_string();
+        if !dec.is_empty() {
+            svg.push_str(&format!(
+                "<text class=\"wd-decorator\" x=\"{}\" y=\"{}\">({})</text>\n",
+                fmt(x + dx), fmt(y + dy + 15.0), esc(&dec)
+            ));
+        }
+    }
+    // Notes.
+    for (text, vis, evo) in notes.iter() {
+        let lines = cls_wrap(text, 34);
+        let w = lines.iter().map(|l| nv_text_w(l, 6.8)).fold(0.0f64, f64::max) + 20.0;
+        let h = lines.len() as f64 * 16.0 + 14.0;
+        let x = (px(*evo) - w / 2.0).clamp(left, (right - w).max(left));
+        let y = (py(*vis) - h / 2.0).clamp(top, (bottom - h).max(top));
+        svg.push_str(&format!(
+            "<rect class=\"wd-note-box\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"6\"/>\n",
+            fmt(x), fmt(y), fmt(w), fmt(h)
+        ));
+        let mut li = 0usize;
+        while li < lines.len() {
+            svg.push_str(&format!(
+                "<text class=\"wd-note\" x=\"{}\" y=\"{}\">{}</text>\n",
+                fmt(x + 10.0), fmt(y + 20.0 + li as f64 * 16.0), esc(&lines[li])
+            ));
+            li += 1;
+        }
+    }
+    // Annotations: numbered markers + list in the top-left of the plot.
+    let mut ani = 0usize;
+    for (num, vis, evo, text) in annotations.iter() {
+        let (x, y) = (px(*evo), py(*vis));
+        svg.push_str(&format!(
+            "<circle cx=\"{}\" cy=\"{}\" r=\"10\" fill=\"#eef2ff\" stroke=\"#4f46e5\" stroke-width=\"1.4\"/>\n",
+            fmt(x), fmt(y)
+        ));
+        svg.push_str(&format!(
+            "<text class=\"wd-link-label\" x=\"{}\" y=\"{}\">{}</text>\n",
+            fmt(x), fmt(y), esc(num)
+        ));
+        svg.push_str(&format!(
+            "<text class=\"wd-decorator\" x=\"{}\" y=\"{}\">{} {}</text>\n",
+            fmt(left + 10.0), fmt(top + 18.0 + ani as f64 * 17.0), esc(num), esc(text)
+        ));
+        ani += 1;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
+
 // ---------- native PNG export (v0.6.0) ----------
 // Pure-Rattle software rasterizer for the SVG this program emits
 // (rect/circle/ellipse/line/polyline/polygon/path/text, CSS classes
@@ -21032,6 +22555,67 @@ struct PngCanvas {
     w: usize,
     h: usize,
     px: Vec<u8>, // premultiplied RGBA, supersampled resolution
+    wobble: f64, // handDrawn vertex displacement amplitude (device px), 0 = off
+}
+
+/// Deterministic handDrawn wobble: offset a vertex by a hash of its
+/// quantized coordinates, so shared vertices move together and the
+/// same SVG always rasterizes byte-identically. Long edges are
+/// subdivided first so straight lines visibly waver.
+fn png_wobble_polys(
+    cv: &PngCanvas,
+    polys: &Vec<Vec<(f64, f64)>>,
+) -> Vec<Vec<(f64, f64)>> {
+    let amp = cv.wobble;
+    let mut out: Vec<Vec<(f64, f64)>> = Vec::new();
+    for poly in polys.iter() {
+        // Never wobble the full-canvas background rect.
+        let (mut min_x, mut min_y, mut max_x, mut max_y) =
+            (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for &(x, y) in poly.iter() {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+        if max_x - min_x >= cv.w as f64 * 0.99 && max_y - min_y >= cv.h as f64 * 0.99 {
+            out.push(poly.clone());
+            continue;
+        }
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        let n = poly.len();
+        let mut i = 0usize;
+        while i < n {
+            let (x1, y1) = poly[i];
+            let (x2, y2) = poly[(i + 1) % n];
+            let dx = x2 - x1;
+            let dy = y2 - y1;
+            let len = (dx * dx + dy * dy).sqrt();
+            let steps = ((len / (amp * 26.0)).ceil() as usize).clamp(1, 24);
+            let mut k = 0usize;
+            while k < steps {
+                let t = k as f64 / steps as f64;
+                pts.push((x1 + dx * t, y1 + dy * t));
+                k += 1;
+            }
+            i += 1;
+        }
+        let mut wobbled: Vec<(f64, f64)> = Vec::new();
+        for &(x, y) in pts.iter() {
+            let qx = (x * 2.0).round() as i64;
+            let qy = (y * 2.0).round() as i64;
+            let mut h1 = (qx as u64).wrapping_mul(0x9e3779b97f4a7c15)
+                ^ (qy as u64).wrapping_mul(0xc2b2ae3d27d4eb4f);
+            h1 ^= h1 >> 29;
+            h1 = h1.wrapping_mul(0xbf58476d1ce4e5b9);
+            h1 ^= h1 >> 32;
+            let fx = ((h1 & 0xffff) as f64 / 65535.0) * 2.0 - 1.0;
+            let fy = (((h1 >> 16) & 0xffff) as f64 / 65535.0) * 2.0 - 1.0;
+            wobbled.push((x + fx * amp, y + fy * amp));
+        }
+        out.push(wobbled);
+    }
+    out
 }
 
 fn png_blend_px(cv: &mut PngCanvas, x: i64, y: i64, paint: &PngPaint, alpha_mul: f64) {
@@ -21061,10 +22645,17 @@ fn png_blend_px(cv: &mut PngCanvas, x: i64, y: i64, paint: &PngPaint, alpha_mul:
 }
 
 /// Scanline fill of polygons (device pixels), nonzero winding rule.
-fn png_fill_polys(cv: &mut PngCanvas, polys: &Vec<Vec<(f64, f64)>>, paint: &PngPaint, alpha_mul: f64) {
+fn png_fill_polys(cv: &mut PngCanvas, polys_in: &Vec<Vec<(f64, f64)>>, paint: &PngPaint, alpha_mul: f64) {
     if !paint.present || paint.a * alpha_mul <= 0.0 {
         return;
     }
+    let wobbled;
+    let polys = if cv.wobble > 0.0 {
+        wobbled = png_wobble_polys(cv, polys_in);
+        &wobbled
+    } else {
+        polys_in
+    };
     let mut min_y = f64::MAX;
     let mut max_y = f64::MIN;
     for poly in polys.iter() {
@@ -21700,55 +23291,6 @@ fn png_is_combining(cp: u32) -> bool {
         || cp == 0x200c || cp == 0x200d
 }
 
-/// Basic Bengali shaping for the embedded outlines: split into
-/// clusters (base + combining marks, virama joins the next base),
-/// move pre-base vowel signs (i/e/ai) before their cluster, and
-/// split o/au into e/ai before the cluster plus aa after it.
-fn png_shape_text(text: &str) -> Vec<char> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut clusters: Vec<Vec<char>> = Vec::new();
-    let mut join_next = false;
-    for ch in chars {
-        let cp = ch as u32;
-        if png_is_combining(cp) || join_next {
-            if clusters.is_empty() {
-                clusters.push(Vec::new());
-            }
-            let last = clusters.len() - 1;
-            clusters[last].push(ch);
-        } else {
-            clusters.push(vec![ch]);
-        }
-        join_next = cp == 0x9cd; // virama
-    }
-    let mut out: Vec<char> = Vec::new();
-    for cluster in clusters {
-        let mut pre: Vec<char> = Vec::new();
-        let mut body: Vec<char> = Vec::new();
-        for ch in cluster {
-            match ch as u32 {
-                0x9bf | 0x9c7 | 0x9c8 => pre.push(ch),
-                0x9cb => {
-                    pre.push('\u{9c7}');
-                    body.push('\u{9be}');
-                }
-                0x9cc => {
-                    pre.push('\u{9c8}');
-                    body.push('\u{9be}');
-                }
-                _ => body.push(ch),
-            }
-        }
-        for ch in pre {
-            out.push(ch);
-        }
-        for ch in body {
-            out.push(ch);
-        }
-    }
-    out
-}
-
 type PngGlyphCache = Vec<(u32, f64, Vec<Vec<(f64, f64)>>)>;
 type PngAffine = (f64, f64, f64, f64, f64, f64);
 
@@ -21764,7 +23306,9 @@ fn png_glyph_cached(
     }
     let (adv, contours) = match png_glyph(blob, cp) {
         Some(g) => g,
-        None => {
+        None => match png_symbol_glyph(cp) {
+            Some(g) => g,
+            None => {
             if png_is_combining(cp) {
                 (0.0, Vec::new())
             } else {
@@ -21783,11 +23327,494 @@ fn png_glyph_cached(
                 ];
                 (0.6, vec![box_poly, inner])
             }
+            }
         }
     };
     cache.push((cp, adv, contours.clone()));
     (adv, contours)
 }
+
+
+// ----- emoji / symbol monochrome glyphs (v0.7.0) -----
+// Hand-defined outline polygons (em space, y up, baseline 0) for the
+// common emoji/symbol set, drawn in the text colour like any glyph.
+// Variation selectors, ZWJ and skin-tone modifiers are skipped by the
+// shaper, so sequences degrade to their base glyph.
+
+fn png_poly_circle(cx: f64, cy: f64, rx: f64, ry: f64, n: usize) -> Vec<(f64, f64)> {
+    let mut poly: Vec<(f64, f64)> = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        let t = i as f64 / n as f64 * 2.0 * std::f64::consts::PI;
+        poly.push((cx + rx * t.cos(), cy + ry * t.sin()));
+        i += 1;
+    }
+    poly
+}
+
+fn png_poly_ring(cx: f64, cy: f64, r_out: f64, r_in: f64) -> Vec<Vec<(f64, f64)>> {
+    // Inner contour reversed so nonzero winding leaves a hole.
+    let mut inner = png_poly_circle(cx, cy, r_in, r_in, 24);
+    inner.reverse();
+    vec![png_poly_circle(cx, cy, r_out, r_out, 28), inner]
+}
+
+fn png_poly_rect(x: f64, y: f64, w: f64, h: f64) -> Vec<(f64, f64)> {
+    vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+}
+
+fn png_poly_star(cx: f64, cy: f64, r_out: f64, r_in: f64) -> Vec<(f64, f64)> {
+    let mut poly: Vec<(f64, f64)> = Vec::new();
+    let mut i = 0usize;
+    while i < 10 {
+        let r = if i % 2 == 0 { r_out } else { r_in };
+        let t = std::f64::consts::FRAC_PI_2 + i as f64 * std::f64::consts::PI / 5.0;
+        poly.push((cx + r * t.cos(), cy + r * t.sin()));
+        i += 1;
+    }
+    poly
+}
+
+fn png_poly_heart() -> Vec<(f64, f64)> {
+    vec![
+        (0.40, 0.08), (0.10, 0.34), (0.04, 0.52), (0.10, 0.68),
+        (0.24, 0.74), (0.36, 0.66), (0.40, 0.56), (0.44, 0.66),
+        (0.56, 0.74), (0.70, 0.68), (0.76, 0.52), (0.70, 0.34),
+    ]
+}
+
+fn png_symbol_glyph(cp: u32) -> Option<(f64, Vec<Vec<(f64, f64)>>)> {
+    let adv = 0.85;
+    let contours: Vec<Vec<(f64, f64)>> = match cp {
+        // star / glowing star / black star
+        0x2b50 | 0x1f31f | 0x2605 => vec![png_poly_star(0.40, 0.40, 0.38, 0.16)],
+        // heart / black heart suit
+        0x2764 | 0x2665 => vec![png_poly_heart()],
+        // fire
+        0x1f525 => vec![vec![
+            (0.40, 0.02), (0.18, 0.10), (0.12, 0.30), (0.22, 0.48),
+            (0.30, 0.36), (0.36, 0.58), (0.44, 0.78), (0.50, 0.56),
+            (0.60, 0.44), (0.68, 0.28), (0.60, 0.10),
+        ]],
+        // check marks
+        0x2705 | 0x2714 => vec![vec![
+            (0.06, 0.38), (0.20, 0.50), (0.34, 0.30), (0.62, 0.72),
+            (0.76, 0.60), (0.38, 0.08), (0.24, 0.08),
+        ]],
+        // cross marks
+        0x274c | 0x2716 => vec![
+            vec![(0.14, 0.08), (0.28, 0.08), (0.40, 0.28), (0.52, 0.08),
+                 (0.66, 0.08), (0.48, 0.40), (0.66, 0.72), (0.52, 0.72),
+                 (0.40, 0.52), (0.28, 0.72), (0.14, 0.72), (0.32, 0.40)],
+        ],
+        // warning triangle with exclamation
+        0x26a0 => {
+            let mut inner = vec![(0.40, 0.20), (0.18, 0.14), (0.62, 0.14)];
+            inner.reverse();
+            vec![
+                vec![(0.40, 0.78), (0.04, 0.06), (0.76, 0.06)],
+                inner,
+                png_poly_rect(0.365, 0.28, 0.07, 0.26),
+                png_poly_circle(0.40, 0.19, 0.045, 0.045, 12),
+            ]
+        }
+        // rocket
+        0x1f680 => vec![
+            vec![
+                (0.40, 0.80), (0.52, 0.62), (0.54, 0.34), (0.68, 0.16),
+                (0.54, 0.18), (0.52, 0.08), (0.28, 0.08), (0.26, 0.18),
+                (0.12, 0.16), (0.26, 0.34), (0.28, 0.62),
+            ],
+            {
+                let mut hole = png_poly_circle(0.40, 0.50, 0.08, 0.08, 16);
+                hole.reverse();
+                hole
+            },
+        ],
+        // light bulb
+        0x1f4a1 => vec![
+            png_poly_circle(0.40, 0.48, 0.28, 0.30, 24),
+            png_poly_rect(0.30, 0.06, 0.20, 0.14),
+        ],
+        // pushpin
+        0x1f4cc => vec![vec![
+            (0.52, 0.78), (0.72, 0.58), (0.58, 0.44), (0.62, 0.30),
+            (0.46, 0.34), (0.14, 0.04), (0.10, 0.08), (0.38, 0.42),
+            (0.24, 0.46), (0.28, 0.60),
+        ]],
+        // link: two interlocking rings
+        0x1f517 => {
+            let mut out = png_poly_ring(0.30, 0.30, 0.24, 0.14);
+            out.extend(png_poly_ring(0.54, 0.54, 0.24, 0.14));
+            out
+        }
+        // alarm clock
+        0x23f0 => {
+            let mut out = png_poly_ring(0.40, 0.38, 0.32, 0.25);
+            out.push(vec![(0.385, 0.38), (0.415, 0.38), (0.415, 0.58), (0.385, 0.58)]);
+            out.push(vec![(0.40, 0.355), (0.56, 0.30), (0.575, 0.345), (0.415, 0.40)]);
+            out.push(png_poly_circle(0.16, 0.72, 0.09, 0.07, 14));
+            out.push(png_poly_circle(0.64, 0.72, 0.09, 0.07, 14));
+            out
+        }
+        // party popper
+        0x1f389 => vec![
+            vec![(0.08, 0.04), (0.34, 0.10), (0.62, 0.62), (0.48, 0.72), (0.16, 0.30)],
+            png_poly_circle(0.62, 0.78, 0.05, 0.05, 10),
+            png_poly_circle(0.76, 0.58, 0.045, 0.045, 10),
+            png_poly_circle(0.50, 0.62, 0.04, 0.04, 10),
+            png_poly_star(0.72, 0.34, 0.09, 0.04),
+        ],
+        // thumbs up / down (simplified hand, mirrored)
+        0x1f44d => vec![vec![
+            (0.10, 0.06), (0.10, 0.44), (0.24, 0.44), (0.38, 0.72),
+            (0.48, 0.76), (0.50, 0.62), (0.46, 0.50), (0.72, 0.50),
+            (0.74, 0.38), (0.70, 0.30), (0.72, 0.20), (0.66, 0.10),
+            (0.40, 0.06),
+        ]],
+        0x1f44e => vec![vec![
+            (0.10, 0.74), (0.10, 0.36), (0.24, 0.36), (0.38, 0.08),
+            (0.48, 0.04), (0.50, 0.18), (0.46, 0.30), (0.72, 0.30),
+            (0.74, 0.42), (0.70, 0.50), (0.72, 0.60), (0.66, 0.70),
+            (0.40, 0.74),
+        ]],
+        // grinning / crying / thinking faces
+        0x1f600 | 0x1f622 | 0x1f914 => {
+            let mut out = png_poly_ring(0.40, 0.40, 0.37, 0.30);
+            out.push(png_poly_circle(0.27, 0.50, 0.045, 0.06, 12));
+            out.push(png_poly_circle(0.53, 0.50, 0.045, 0.06, 12));
+            if cp == 0x1f600 {
+                out.push(vec![
+                    (0.22, 0.34), (0.30, 0.22), (0.50, 0.22), (0.58, 0.34),
+                    (0.52, 0.34), (0.46, 0.27), (0.34, 0.27), (0.28, 0.34),
+                ]);
+            } else if cp == 0x1f622 {
+                out.push(vec![
+                    (0.24, 0.20), (0.32, 0.30), (0.48, 0.30), (0.56, 0.20),
+                    (0.50, 0.17), (0.44, 0.24), (0.36, 0.24), (0.30, 0.17),
+                ]);
+                out.push(vec![(0.20, 0.44), (0.26, 0.44), (0.23, 0.26)]); // tear
+            } else {
+                out.push(png_poly_rect(0.30, 0.24, 0.20, 0.045));
+                out.push(png_poly_circle(0.66, 0.16, 0.11, 0.09, 14)); // hand
+            }
+            out
+        }
+        // eyes
+        0x1f440 => vec![
+            png_poly_circle(0.22, 0.42, 0.17, 0.24, 20),
+            png_poly_circle(0.58, 0.42, 0.17, 0.24, 20),
+            {
+                let mut p = png_poly_circle(0.22, 0.42, 0.07, 0.10, 14);
+                p.reverse();
+                p
+            },
+            {
+                let mut p = png_poly_circle(0.58, 0.42, 0.07, 0.10, 14);
+                p.reverse();
+                p
+            },
+        ],
+        // speech balloon
+        0x1f4ac => vec![vec![
+            (0.08, 0.24), (0.08, 0.68), (0.16, 0.76), (0.64, 0.76),
+            (0.72, 0.68), (0.72, 0.30), (0.64, 0.22), (0.36, 0.22),
+            (0.20, 0.06), (0.22, 0.22),
+        ]],
+        // bar chart
+        0x1f4ca => vec![
+            png_poly_rect(0.10, 0.08, 0.14, 0.30),
+            png_poly_rect(0.33, 0.08, 0.14, 0.52),
+            png_poly_rect(0.56, 0.08, 0.14, 0.68),
+        ],
+        // locks (open shackle shifted right)
+        0x1f512 | 0x1f513 => {
+            let mut out = vec![png_poly_rect(0.14, 0.04, 0.52, 0.42)];
+            let cx = if cp == 0x1f512 { 0.40 } else { 0.50 };
+            let mut shackle: Vec<(f64, f64)> = Vec::new();
+            let mut i = 0usize;
+            while i <= 14 {
+                let t = std::f64::consts::PI * i as f64 / 14.0;
+                shackle.push((cx + 0.20 * t.cos(), 0.46 + 0.24 * t.sin()));
+                i += 1;
+            }
+            let mut j = 14usize;
+            loop {
+                let t = std::f64::consts::PI * j as f64 / 14.0;
+                shackle.push((cx + 0.12 * t.cos(), 0.46 + 0.16 * t.sin()));
+                if j == 0 {
+                    break;
+                }
+                j -= 1;
+            }
+            out.push(shackle);
+            let mut hole = png_poly_circle(0.40, 0.28, 0.06, 0.06, 14);
+            hole.reverse();
+            out.push(hole);
+            out
+        }
+        // gear
+        0x2699 => {
+            let mut poly: Vec<(f64, f64)> = Vec::new();
+            let mut i = 0usize;
+            while i < 32 {
+                let r = if (i / 2) % 2 == 0 { 0.38 } else { 0.30 };
+                let t = i as f64 / 32.0 * 2.0 * std::f64::consts::PI;
+                poly.push((0.40 + r * t.cos(), 0.40 + r * t.sin()));
+                i += 1;
+            }
+            let mut hole = png_poly_circle(0.40, 0.40, 0.13, 0.13, 20);
+            hole.reverse();
+            vec![poly, hole]
+        }
+        // wrench
+        0x1f527 => vec![vec![
+            (0.58, 0.78), (0.68, 0.64), (0.56, 0.54), (0.62, 0.42),
+            (0.50, 0.38), (0.24, 0.10), (0.12, 0.08), (0.08, 0.18),
+            (0.36, 0.46), (0.34, 0.58), (0.44, 0.66),
+        ]],
+        // folder
+        0x1f4c1 => vec![vec![
+            (0.06, 0.10), (0.06, 0.66), (0.30, 0.66), (0.38, 0.56),
+            (0.74, 0.56), (0.74, 0.10),
+        ]],
+        // page
+        0x1f4c4 => vec![
+            vec![
+                (0.16, 0.04), (0.16, 0.76), (0.50, 0.76), (0.66, 0.60),
+                (0.66, 0.04),
+            ],
+            {
+                let mut fold = vec![(0.50, 0.76), (0.50, 0.60), (0.66, 0.60)];
+                fold.reverse();
+                fold
+            },
+        ],
+        // envelope
+        0x2709 => {
+            let mut flap = vec![(0.10, 0.62), (0.40, 0.38), (0.70, 0.62)];
+            flap.reverse();
+            vec![png_poly_rect(0.06, 0.14, 0.68, 0.52), flap]
+        }
+        // telephone
+        0x260e => vec![vec![
+            (0.14, 0.66), (0.26, 0.74), (0.36, 0.58), (0.30, 0.46),
+            (0.42, 0.34), (0.54, 0.40), (0.68, 0.30), (0.62, 0.16),
+            (0.46, 0.10), (0.24, 0.24), (0.12, 0.46),
+        ]],
+        // suits
+        0x2660 => vec![
+            vec![
+                (0.40, 0.78), (0.62, 0.46), (0.68, 0.30), (0.58, 0.18),
+                (0.44, 0.22), (0.48, 0.06), (0.32, 0.06), (0.36, 0.22),
+                (0.22, 0.18), (0.12, 0.30), (0.18, 0.46),
+            ],
+        ],
+        0x2663 => vec![
+            png_poly_circle(0.40, 0.58, 0.17, 0.17, 18),
+            png_poly_circle(0.22, 0.34, 0.17, 0.17, 18),
+            png_poly_circle(0.58, 0.34, 0.17, 0.17, 18),
+            vec![(0.36, 0.30), (0.44, 0.30), (0.50, 0.06), (0.30, 0.06)],
+        ],
+        0x2666 => vec![vec![(0.40, 0.78), (0.64, 0.40), (0.40, 0.04), (0.16, 0.40)]],
+        // lightning
+        0x26a1 => vec![vec![
+            (0.48, 0.80), (0.20, 0.36), (0.38, 0.36), (0.30, 0.04),
+            (0.62, 0.48), (0.44, 0.48),
+        ]],
+        _ => return None,
+    };
+    Some((adv, contours))
+}
+
+// ----- Bengali conjunct shaping (v0.7.0) -----
+// A shaped unit: (codepoint, x offset em, y offset em, x scale,
+// y scale, advance em or -1 for the glyph's own advance).
+
+type PngUnit = (u32, f64, f64, f64, f64, f64);
+
+/// Common conjunct pairs drawn as stacked forms (first consonant
+/// compressed above, second below, no visible halant): ক্ষ জ্ঞ ত্র শ্র
+/// ক্র প্র ব্র দ্র গ্র ট্র ড্র ফ্র স্ক স্ত স্প ষ্ট ণ্ট ন্ত ন্দ ম্প ল্প
+/// র্ক র্গ র্ত র্দ র্প র্ম র্ল র্শ র্ষ র্স হ্ম হ্ন হ্ল ত্ত দ্দ ব্ব শ্চ
+/// শ্ছ জ্জ চ্চ ঙ্ক ঙ্গ ঞ্চ ঞ্জ ট্ট ড্ড প্ত প্স ব্দ ভ্র ম্ন ল্ক ল্গ শ্ব
+/// ষ্ণ স্ন স্ব হ্ব ক্ষ্ম স্ত্র etc. (reph/ra-phala/ya-phala pairs are
+/// handled by their own rules before this table is consulted).
+fn png_bn_stacked_pair(a: u32, b: u32) -> bool {
+    matches!(
+        (a, b),
+        (0x995, 0x9b7) | (0x99c, 0x99e) | (0x9a4, 0x9b0) | (0x9b6, 0x9b0)
+            | (0x995, 0x9b0) | (0x9aa, 0x9b0) | (0x9ac, 0x9b0) | (0x9a6, 0x9b0)
+            | (0x997, 0x9b0) | (0x99f, 0x9b0) | (0x9a1, 0x9b0) | (0x9ab, 0x9b0)
+            | (0x9b8, 0x995) | (0x9b8, 0x9a4) | (0x9b8, 0x9aa) | (0x9b7, 0x99f)
+            | (0x9a3, 0x99f) | (0x9a8, 0x9a4) | (0x9a8, 0x9a6) | (0x9ae, 0x9aa)
+            | (0x9b2, 0x9aa) | (0x9b0, 0x995) | (0x9b0, 0x997) | (0x9b0, 0x9a4)
+            | (0x9b0, 0x9a6) | (0x9b0, 0x9aa) | (0x9b0, 0x9ae) | (0x9b0, 0x9b2)
+            | (0x9b0, 0x9b6) | (0x9b0, 0x9b7) | (0x9b0, 0x9b8) | (0x9b9, 0x9ae)
+            | (0x9b9, 0x9a8) | (0x9b9, 0x9b2) | (0x9a4, 0x9a4) | (0x9a6, 0x9a6)
+            | (0x9ac, 0x9ac) | (0x9b6, 0x99a) | (0x9b6, 0x99b) | (0x99c, 0x99c)
+            | (0x99a, 0x99a) | (0x999, 0x995) | (0x999, 0x997) | (0x99e, 0x99a)
+            | (0x99e, 0x99c) | (0x99f, 0x99f) | (0x9a1, 0x9a1) | (0x9aa, 0x9a4)
+            | (0x9aa, 0x9b8) | (0x9ac, 0x9a6) | (0x9ad, 0x9b0) | (0x9ae, 0x9a8)
+            | (0x9b2, 0x995) | (0x9b2, 0x997) | (0x9b6, 0x9ac) | (0x9b7, 0x9a3)
+            | (0x9b8, 0x9a8) | (0x9b8, 0x9ac) | (0x9b9, 0x9ac) | (0x9a8, 0x9a7)
+            | (0x9ae, 0x9ad) | (0x9b2, 0x9a6) | (0x9a4, 0x9ae) | (0x9a6, 0x9ad)
+            | (0x9a8, 0x9ae) | (0x9b7, 0x9aa) | (0x9b8, 0x9a5) | (0x99c, 0x9ac)
+    )
+}
+
+fn png_bn_is_consonant(cp: u32) -> bool {
+    (0x995..=0x9b9).contains(&cp) || cp == 0x9dc || cp == 0x9dd || cp == 0x9df
+}
+
+/// Emit the consonant sequence of one cluster (virama-joined) as
+/// shaped units. `adv_of` resolves glyph advances for composition.
+fn png_bn_emit_cons(
+    cons: &Vec<u32>,
+    blob: &Vec<u8>,
+    cache: &mut PngGlyphCache,
+    out: &mut Vec<PngUnit>,
+) {
+    if cons.is_empty() {
+        return;
+    }
+    if cons.len() == 1 {
+        out.push((cons[0], 0.0, 0.0, 1.0, 1.0, -1.0));
+        return;
+    }
+    // Reph: র্ at cluster start becomes a small র above the rest.
+    if cons[0] == 0x9b0 {
+        let rest: Vec<u32> = cons[1..].to_vec();
+        let start = out.len();
+        png_bn_emit_cons(&rest, blob, cache, out);
+        // Reph sits above the following cluster: zero advance, drawn
+        // back over it (negative x offset relative to the pen, which
+        // has already advanced past the cluster).
+        let mut cluster_adv = 0.0;
+        let mut i = start;
+        while i < out.len() {
+            let u = out[i];
+            cluster_adv += if u.5 >= 0.0 {
+                u.5
+            } else {
+                png_glyph_cached(blob, cache, u.0).0
+            };
+            i += 1;
+        }
+        out.push((0x9b0, -cluster_adv + 0.06, 0.52, 0.42, 0.42, 0.0));
+        return;
+    }
+    let last = cons[cons.len() - 1];
+    // Ya-phala: trailing য় (য) shrinks to the lower right.
+    if last == 0x9af {
+        let rest: Vec<u32> = cons[..cons.len() - 1].to_vec();
+        png_bn_emit_cons(&rest, blob, cache, out);
+        out.push((0x9af, -0.10, -0.16, 0.58, 0.58, 0.30));
+        return;
+    }
+    // Ra-phala: trailing র shrinks below the preceding consonant.
+    if last == 0x9b0 {
+        let rest: Vec<u32> = cons[..cons.len() - 1].to_vec();
+        png_bn_emit_cons(&rest, blob, cache, out);
+        out.push((0x9b0, -0.34, -0.34, 0.52, 0.52, 0.16));
+        return;
+    }
+    if cons.len() == 2 && png_bn_stacked_pair(cons[0], cons[1]) {
+        let adv = png_glyph_cached(blob, cache, cons[0]).0
+            .max(png_glyph_cached(blob, cache, cons[1]).0);
+        out.push((cons[0], 0.02, 0.30, 0.84, 0.62, 0.0));
+        out.push((cons[1], 0.02, -0.26, 0.84, 0.62, adv * 0.92));
+        return;
+    }
+    // Generic conjunct: half-form (x-squashed) first consonant(s),
+    // full last consonant, no visible halant. Triples stack the
+    // first two as half-forms at two heights.
+    let mut i = 0usize;
+    while i + 1 < cons.len() {
+        let adv = png_glyph_cached(blob, cache, cons[i]).0;
+        let yoff = if cons.len() > 2 && i == 0 { 0.16 } else { 0.0 };
+        out.push((cons[i], 0.0, yoff, 0.60, 0.92, adv * 0.58));
+        i += 1;
+    }
+    out.push((last, 0.0, 0.0, 1.0, 1.0, -1.0));
+}
+
+/// Shape text into positioned glyph units: Bengali clusters with
+/// conjunct/reph/phala composition and pre-base matra reordering,
+/// emoji modifiers skipped, everything else one unit per char.
+fn png_shape_units(
+    text: &str,
+    blob: &Vec<u8>,
+    cache: &mut PngGlyphCache,
+) -> Vec<PngUnit> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out: Vec<PngUnit> = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let cp = chars[i] as u32;
+        // Skip variation selectors, ZWJ/ZWNJ and skin-tone modifiers:
+        // the base glyph already carries the meaning monochromatically.
+        if cp == 0xfe0f || cp == 0xfe0e || cp == 0x200d || cp == 0x200c
+            || (0x1f3fb..=0x1f3ff).contains(&cp)
+        {
+            i += 1;
+            continue;
+        }
+        if png_bn_is_consonant(cp) {
+            // Collect the cluster: cons (virama cons)* + vowel signs.
+            let mut cons: Vec<u32> = vec![cp];
+            let mut j = i + 1;
+            let mut trailing_virama = false;
+            while j + 1 < chars.len()
+                && chars[j] as u32 == 0x9cd
+                && png_bn_is_consonant(chars[j + 1] as u32)
+            {
+                cons.push(chars[j + 1] as u32);
+                j += 2;
+            }
+            if j < chars.len() && chars[j] as u32 == 0x9cd {
+                trailing_virama = true;
+                j += 1;
+            }
+            let mut pre: Vec<u32> = Vec::new();
+            let mut post: Vec<u32> = Vec::new();
+            while j < chars.len() && png_is_combining(chars[j] as u32)
+                && chars[j] as u32 != 0x9cd
+            {
+                match chars[j] as u32 {
+                    0x9bf | 0x9c7 | 0x9c8 => pre.push(chars[j] as u32),
+                    0x9cb => {
+                        pre.push(0x9c7);
+                        post.push(0x9be);
+                    }
+                    0x9cc => {
+                        pre.push(0x9c8);
+                        post.push(0x9be);
+                    }
+                    other => post.push(other),
+                }
+                j += 1;
+            }
+            for p in pre {
+                out.push((p, 0.0, 0.0, 1.0, 1.0, -1.0));
+            }
+            png_bn_emit_cons(&cons, blob, cache, &mut out);
+            if trailing_virama {
+                // Explicit halant after a dead consonant.
+                out.push((0x9cd, 0.0, 0.0, 1.0, 1.0, -1.0));
+            }
+            for p in post {
+                out.push((p, 0.0, 0.0, 1.0, 1.0, -1.0));
+            }
+            i = j;
+            continue;
+        }
+        out.push((cp, 0.0, 0.0, 1.0, 1.0, -1.0));
+        i += 1;
+    }
+    out
+}
+
 
 fn png_draw_text(
     cv: &mut PngCanvas,
@@ -21799,14 +23826,18 @@ fn png_draw_text(
     st: &PngStyle,
     transform: PngAffine,
 ) {
-    let shaped = png_shape_text(text);
-    if shaped.is_empty() {
+    let units = png_shape_units(text, blob, cache);
+    if units.is_empty() {
         return;
     }
     let fs = st.font_size;
     let mut total_w = 0.0;
-    for ch in shaped.iter() {
-        let (adv, _) = png_glyph_cached(blob, cache, *ch as u32);
+    for unit in units.iter() {
+        let adv = if unit.5 >= 0.0 {
+            unit.5
+        } else {
+            png_glyph_cached(blob, cache, unit.0).0
+        };
         total_w += adv * fs;
     }
     let mut pen_x = match st.anchor.as_str() {
@@ -21816,16 +23847,17 @@ fn png_draw_text(
     };
     let baseline_y = if st.baseline_central { y + fs * 0.35 } else { y };
     let scale = png_affine_scale(transform);
-    for ch in shaped.iter() {
-        let (adv, contours) = png_glyph_cached(blob, cache, *ch as u32);
+    for unit in units.iter() {
+        let (glyph_adv, contours) = png_glyph_cached(blob, cache, unit.0);
+        let adv = if unit.5 >= 0.0 { unit.5 } else { glyph_adv };
         if !contours.is_empty() {
             let mut polys: Vec<Vec<(f64, f64)>> = Vec::new();
             for contour in contours.iter() {
                 let mut poly: Vec<(f64, f64)> = Vec::new();
                 for &(gx, gy) in contour.iter() {
                     let shear = if st.italic { 0.18 * gy } else { 0.0 };
-                    let ux = pen_x + (gx + shear) * fs;
-                    let uy = baseline_y - gy * fs;
+                    let ux = pen_x + (unit.1 + (gx + shear) * unit.3) * fs;
+                    let uy = baseline_y - (unit.2 + gy * unit.4) * fs;
                     poly.push(png_affine_apply(transform, ux, uy));
                 }
                 polys.push(poly);
@@ -22544,6 +24576,14 @@ fn svg_to_png(svg: &str) -> Result<Vec<u8>, String> {
         w: out_w * ss,
         h: out_h * ss,
         px: vec![0u8; out_w * ss * out_h * ss * 4],
+        // handDrawn look: the SVG carries the rm-hand turbulence
+        // filter (which the rasterizer cannot apply as a filter);
+        // reproduce it as deterministic vertex wobble instead.
+        wobble: if svg.contains("rm-hand") {
+            0.85 * ss as f64
+        } else {
+            0.0
+        },
     };
     // preserveAspectRatio="xMidYMid meet" letterboxing.
     let scale = (out_w as f64 / vb_w).min(out_h as f64 / vb_h);

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300.2 252" width="100%" height="100%" role="img">
+<style>
+.tv-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:17px;font-weight:700;fill:#1e1b4b;dominant-baseline:central}
+.tv-guide{stroke:#cbd5e1;stroke-width:1.2;fill:none}
+.tv-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;dominant-baseline:central}
+.tv-dir{font-weight:700}
+.tv-desc{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12.5px;font-style:italic;fill:#64748b;dominant-baseline:central}
+.tv-highlight{fill:#fef9c3;stroke:#ca8a04;stroke-width:1}
+.tv-icon{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.2}
+</style>
+<rect x="0" y="0" width="300.2" height="252" fill="#ffffff"/>
+<path class="tv-guide" d="M 31 31.5 L 31 58.5 L 48 58.5"/>
+<path class="tv-guide" d="M 55 58.5 L 55 85.5 L 72 85.5"/>
+<path class="tv-guide" d="M 55 58.5 L 55 112.5 L 72 112.5"/>
+<path class="tv-guide" d="M 55 58.5 L 55 139.5 L 72 139.5"/>
+<path class="tv-guide" d="M 79 139.5 L 79 166.5 L 96 166.5"/>
+<path class="tv-guide" d="M 31 31.5 L 31 193.5 L 48 193.5"/>
+<path class="tv-guide" d="M 31 31.5 L 31 220.5 L 48 220.5"/>
+<path class="tv-icon" d="M 26 25.5 h 6 l 2.5 3 h 7.5 v 8 h -16 z"/>
+<text class="tv-label tv-dir" x="46" y="31.5">my-project/</text>
+<path class="tv-icon" d="M 50 52.5 h 6 l 2.5 3 h 7.5 v 8 h -16 z"/>
+<text class="tv-label tv-dir" x="70" y="58.5">src/</text>
+<rect class="tv-highlight" x="68" y="74" width="91.4" height="23" rx="5"/>
+<polygon class="tv-icon" points="81,77.5 88,85.5 81,93.5 74,85.5"/>
+<text class="tv-label" x="94" y="85.5">App.tsx</text>
+<text class="tv-desc" x="165.4" y="85.5">main component</text>
+<rect class="tv-icon" x="75" y="105" width="12" height="15" rx="2"/>
+<text class="tv-label" x="94" y="112.5">index.js</text>
+<text class="tv-desc" x="173.6" y="112.5">entry point</text>
+<path class="tv-icon" d="M 74 133.5 h 6 l 2.5 3 h 7.5 v 8 h -16 z"/>
+<text class="tv-label tv-dir" x="94" y="139.5">components/</text>
+<rect class="tv-icon" x="99" y="159" width="12" height="15" rx="2"/>
+<text class="tv-label" x="118" y="166.5">Button.tsx</text>
+<rect class="tv-icon" x="51" y="186" width="12" height="15" rx="2"/>
+<text class="tv-label" x="70" y="193.5">package.json</text>
+<rect class="tv-icon" x="51" y="213" width="12" height="15" rx="2"/>
+<text class="tv-label" x="70" y="220.5">README.md</text>
+</svg>

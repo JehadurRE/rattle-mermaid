@@ -1,13 +1,13 @@
 ---
 name: rattle-mermaid
-description: Render Mermaid diagrams (.mmd) — 23 types incl. flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline, journey, quadrant, xychart, sankey, kanban, block, C4, requirement, packet, architecture, radar, treemap, zenuml — to self-contained SVG or native PNG with the rattle-mermaid binary (100% Rattle, zero dependencies, no browser/Node). Use when a diagram needs to become an SVG/PNG file for docs, READMEs, CI, or embedding, or to lint Mermaid in CI.
+description: Render Mermaid diagrams (.mmd) — 27 types incl. flowchart, sequence, class, state, ER, pie, gantt, gitGraph, mindmap, timeline, journey, quadrant, xychart, sankey, kanban, block, C4, requirement, packet, architecture, radar, treemap, zenuml, venn, ishikawa, treeView, wardley — to self-contained SVG or native PNG with the rattle-mermaid binary (100% Rattle, zero dependencies, no browser/Node). Use when a diagram needs to become an SVG/PNG file for docs, READMEs, CI, or embedding, or to lint Mermaid in CI.
 ---
 
 # rattle-mermaid
 
 Convert Mermaid diagram source to a clean, responsive, self-contained SVG
 (or PNG, via the built-in pure-Rattle rasterizer — no Chromium) using a
-single small native binary (rattle-mermaid 0.6.0). No Node, ~1 ms per
+single small native binary (rattle-mermaid 0.7.0, in development; latest release v0.6.0). No Node, ~1 ms per
 SVG render. Non-ASCII labels (e.g. Bangla, accented Latin) are supported
 in SVG and PNG (embedded glyph outlines; see README honest limits).
 
@@ -48,7 +48,7 @@ unsupported diagram type.
 
 ## Supported
 
-Twenty-three diagram types (see README compatibility matrix). Output is
+Twenty-seven diagram types (see README compatibility matrix). Output is
 deterministic (byte-identical SVG and PNG for identical input). Themes:
 default/dark/forest/neutral/github-light/github-dark, plus `%%{init}%%`
 themeVariables/curve/look and `-c` config files.
@@ -56,5 +56,5 @@ themeVariables/curve/look and `-c` config files.
 ## Limits
 
 Not all of Mermaid: layouts are Sugiyama heuristics, not dagre-exact;
-PNG text uses embedded Latin/Bengali glyph outlines (no emoji, no
-Bengali conjunct shaping). See README "Honest limits".
+PNG text uses embedded Latin/Bengali glyph outlines with composed
+Bengali conjunct shaping and a monochrome emoji/symbol set. See README "Honest limits".

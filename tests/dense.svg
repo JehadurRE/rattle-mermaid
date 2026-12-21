@@ -1,0 +1,218 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1190 544" width="100%" height="100%" role="img">
+<style>
+.node-shape{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.5}
+.node-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.edge{stroke:#64748b;stroke-width:1.5;fill:none}
+.edge-thick{stroke:#334155;stroke-width:3;fill:none}
+.edge-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;fill:#334155;text-anchor:middle;dominant-baseline:central}
+.edge-label-bg{fill:#ffffff;opacity:0.85}
+.group-box{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:6 4}
+.group-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569}
+</style>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1 L9,9 M9,1 L1,9" stroke="#64748b" stroke-width="1.8"/></marker><marker id="circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.6" fill="#ffffff" stroke="#64748b" stroke-width="1.6"/></marker></defs>
+<rect x="0" y="0" width="1190" height="544" fill="#ffffff"/>
+<line class="edge" x1="664" y1="72" x2="890" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="664" y1="72" x2="610" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="1012" y1="72" x2="1000" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="1012" y1="72" x2="1110" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="200" y1="72" x2="610" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="200" y1="72" x2="158" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="200" y1="72" x2="494" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="432" y1="72" x2="610" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="432" y1="72" x2="494" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="432" y1="72" x2="268" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="896" y1="72" x2="774" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="896" y1="72" x2="1000" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="1128" y1="72" x2="890" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="1128" y1="72" x2="1110" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="316" y1="72" x2="268" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="316" y1="72" x2="384" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="548" y1="72" x2="890" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="548" y1="72" x2="494" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="548" y1="72" x2="384" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="780" y1="72" x2="890" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="780" y1="72" x2="610" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="780" y1="72" x2="774" y2="136" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="184" x2="122" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="184" x2="500" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="184" x2="384" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="1110" y1="184" x2="732" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="1110" y1="184" x2="976" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="1110" y1="184" x2="1092" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="774" y1="184" x2="616" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="774" y1="184" x2="848" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="774" y1="184" x2="384" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="1000" y1="184" x2="976" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="1000" y1="184" x2="732" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="1000" y1="184" x2="268" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="610" y1="184" x2="732" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="610" y1="184" x2="616" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="610" y1="184" x2="384" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="494" y1="184" x2="848" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="494" y1="184" x2="732" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="268" y1="184" x2="268" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="268" y1="184" x2="732" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="268" y1="184" x2="122" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="890" y1="184" x2="1092" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="890" y1="184" x2="976" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="890" y1="184" x2="616" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="158" y1="184" x2="268" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="158" y1="184" x2="122" y2="248" marker-end="url(#arrow)"/>
+<line class="edge" x1="848" y1="296" x2="958" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="848" y1="296" x2="616" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="848" y1="296" x2="732" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="976" y1="296" x2="384" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="976" y1="296" x2="732" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="976" y1="296" x2="842" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="732" y1="296" x2="616" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="732" y1="296" x2="500" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="732" y1="296" x2="958" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="500" y1="296" x2="500" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="500" y1="296" x2="268" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="500" y1="296" x2="732" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="616" y1="296" x2="268" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="616" y1="296" x2="842" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="616" y1="296" x2="500" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="122" y1="296" x2="152" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="122" y1="296" x2="616" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="1092" y1="296" x2="958" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="1092" y1="296" x2="1074" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="1092" y1="296" x2="616" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="268" y1="296" x2="152" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="268" y1="296" x2="384" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="296" x2="500" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="296" x2="152" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="296" x2="384" y2="360" marker-end="url(#arrow)"/>
+<line class="edge" x1="958" y1="408" x2="1012" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="958" y1="408" x2="896" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="152" y1="408" x2="548" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="152" y1="408" x2="152" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="152" y1="408" x2="664" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="732" y1="408" x2="896" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="732" y1="408" x2="432" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="732" y1="408" x2="1012" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="268" y1="408" x2="548" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="268" y1="408" x2="152" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="408" x2="664" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="384" y1="408" x2="780" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="616" y1="408" x2="432" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="616" y1="408" x2="896" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="616" y1="408" x2="152" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="1074" y1="408" x2="664" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="1074" y1="408" x2="548" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="1074" y1="408" x2="1128" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="842" y1="408" x2="1128" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="842" y1="408" x2="1012" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="842" y1="408" x2="664" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="500" y1="408" x2="298.5" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="500" y1="408" x2="780" y2="472" marker-end="url(#arrow)"/>
+<line class="edge" x1="500" y1="408" x2="664" y2="472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 664 72 L 701 160 L 500 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 384 184 L 177 272 L 61 384 L 432 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 1012 72 L 1055 160 L 1092 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 1110 184 L 1165 272 L 1165 384 L 432 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 200 72 L 213 160 L 122 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 774 184 L 921 272 L 1129 384 L 1128 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 432 72 L 665 160 L 976 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 1000 184 L 1147 272 L 1147 384 L 780 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 896 72 L 945 160 L 848 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 610 184 L 213 272 L 97 384 L 298.5 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 1128 72 L 1165 160 L 976 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 494 184 L 195 272 L 79 384 L 152 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 316 72 L 439 160 L 616 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 268 184 L 67 272 L 43 384 L 432 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 548 72 L 683 160 L 732 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 890 184 L 903 272 L 787 384 L 1012 472" marker-end="url(#arrow)"/>
+<path class="edge" d="M 780 72 L 719 160 L 268 248" marker-end="url(#arrow)"/>
+<path class="edge" d="M 158 184 L 49 272 L 25 384 L 152 472" marker-end="url(#arrow)"/>
+<rect class="node-shape" x="626" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="664" y="48">L0N0</text>
+<rect class="node-shape" x="852" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="890" y="160">L1N7</text>
+<rect class="node-shape" x="572" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="610" y="160">L1N4</text>
+<rect class="node-shape" x="974" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="1012" y="48">L0N1</text>
+<rect class="node-shape" x="962" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="1000" y="160">L1N3</text>
+<rect class="node-shape" x="1072" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="1110" y="160">L1N1</text>
+<rect class="node-shape" x="162" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="200" y="48">L0N2</text>
+<rect class="node-shape" x="120" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="158" y="160">L1N8</text>
+<rect class="node-shape" x="456" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="494" y="160">L1N5</text>
+<rect class="node-shape" x="394" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="432" y="48">L0N3</text>
+<rect class="node-shape" x="230" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="268" y="160">L1N6</text>
+<rect class="node-shape" x="858" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="896" y="48">L0N4</text>
+<rect class="node-shape" x="736" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="774" y="160">L1N2</text>
+<rect class="node-shape" x="1090" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="1128" y="48">L0N5</text>
+<rect class="node-shape" x="278" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="316" y="48">L0N6</text>
+<rect class="node-shape" x="346" y="136" width="76" height="48" rx="4"/>
+<text class="node-label" x="384" y="160">L1N0</text>
+<rect class="node-shape" x="510" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="548" y="48">L0N7</text>
+<rect class="node-shape" x="742" y="24" width="76" height="48" rx="4"/>
+<text class="node-label" x="780" y="48">L0N8</text>
+<rect class="node-shape" x="84" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="122" y="272">L2N5</text>
+<rect class="node-shape" x="462" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="500" y="272">L2N3</text>
+<rect class="node-shape" x="346" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="384" y="272">L2N8</text>
+<rect class="node-shape" x="694" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="732" y="272">L2N2</text>
+<rect class="node-shape" x="938" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="976" y="272">L2N1</text>
+<rect class="node-shape" x="1054" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="1092" y="272">L2N6</text>
+<rect class="node-shape" x="578" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="616" y="272">L2N4</text>
+<rect class="node-shape" x="810" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="848" y="272">L2N0</text>
+<rect class="node-shape" x="230" y="248" width="76" height="48" rx="4"/>
+<text class="node-label" x="268" y="272">L2N7</text>
+<rect class="node-shape" x="920" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="958" y="384">L3N0</text>
+<rect class="node-shape" x="578" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="616" y="384">L3N5</text>
+<rect class="node-shape" x="694" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="732" y="384">L3N2</text>
+<rect class="node-shape" x="346" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="384" y="384">L3N4</text>
+<rect class="node-shape" x="804" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="842" y="384">L3N7</text>
+<rect class="node-shape" x="462" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="500" y="384">L3N8</text>
+<rect class="node-shape" x="230" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="268" y="384">L3N3</text>
+<rect class="node-shape" x="114" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="152" y="384">L3N1</text>
+<rect class="node-shape" x="1036" y="360" width="76" height="48" rx="4"/>
+<text class="node-label" x="1074" y="384">L3N6</text>
+<rect class="node-shape" x="974" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="1012" y="496">L4N7</text>
+<rect class="node-shape" x="858" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="896" y="496">L4N4</text>
+<rect class="node-shape" x="510" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="548" y="496">L4N8</text>
+<rect class="node-shape" x="114" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="152" y="496">L4N1</text>
+<rect class="node-shape" x="626" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="664" y="496">L4N0</text>
+<rect class="node-shape" x="394" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="432" y="496">L4N3</text>
+<rect class="node-shape" x="742" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="780" y="496">L4N5</text>
+<rect class="node-shape" x="1090" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="1128" y="496">L4N6</text>
+<rect class="node-shape" x="260.5" y="472" width="76" height="48" rx="4"/>
+<text class="node-label" x="298.5" y="496">L4N2</text>
+</svg>

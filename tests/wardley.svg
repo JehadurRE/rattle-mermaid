@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 600" width="100%" height="100%" role="img">
+<title>Tea Shop Value Chain</title>
+<style>
+.wd-title{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:18px;font-weight:700;fill:#1e1b4b;text-anchor:middle;dominant-baseline:central}
+.wd-band{fill:#f8fafc}
+.wd-axis{stroke:#64748b;stroke-width:1.4;fill:none}
+.wd-grid{stroke:#e2e8f0;stroke-width:1;fill:none}
+.wd-stage{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569;text-anchor:middle;dominant-baseline:central}
+.wd-axis-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;font-weight:600;fill:#475569;text-anchor:middle;dominant-baseline:central}
+.wd-link{stroke:#64748b;stroke-width:1.4;fill:none}
+.wd-evolve{stroke:#d97706;stroke-width:1.6;stroke-dasharray:6 4;fill:none}
+.wd-comp{fill:#ffffff;stroke:#4f46e5;stroke-width:1.8}
+.wd-anchor{fill:#eef2ff;stroke:#4f46e5;stroke-width:1.8}
+.wd-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;fill:#1e1b4b;dominant-baseline:central}
+.wd-decorator{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11px;font-style:italic;fill:#64748b;dominant-baseline:central}
+.wd-note{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:12px;font-style:italic;fill:#713f12}
+.wd-note-box{fill:#fef9c3;stroke:#ca8a04;stroke-width:1}
+.wd-pipeline{fill:none;stroke:#94a3b8;stroke-width:1.2;stroke-dasharray:5 4}
+.wd-link-label{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;font-size:11.5px;fill:#475569;text-anchor:middle;dominant-baseline:central}
+</style>
+<rect x="0" y="0" width="1100" height="600" fill="#ffffff"/>
+<defs><marker id="wd-arrow" viewBox="0 0 12 10" refX="11" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M11,5 L1,1 L1,9 Z" fill="#64748b"/></marker></defs>
+<text class="wd-title" x="550" y="28">Tea Shop Value Chain</text>
+<rect class="wd-band" x="76" y="56" width="247" height="480"/>
+<path class="wd-grid" d="M 323 56 L 323 536"/>
+<text class="wd-stage" x="199.5" y="556">Genesis</text>
+<path class="wd-grid" d="M 570 56 L 570 536"/>
+<text class="wd-stage" x="446.5" y="556">Custom</text>
+<rect class="wd-band" x="570" y="56" width="247" height="480"/>
+<path class="wd-grid" d="M 817 56 L 817 536"/>
+<text class="wd-stage" x="693.5" y="556">Product</text>
+<text class="wd-stage" x="940.5" y="556">Commodity</text>
+<path class="wd-axis" d="M 76 56 L 76 536 L 1064 536"/>
+<text class="wd-axis-label" x="570" y="580">Evolution</text>
+<text class="wd-axis-label" transform="rotate(-90 28 296)" x="28" y="296">Visibility</text>
+<path class="wd-link" d="M 698.4 80 L 678.7 156.8"/>
+<path class="wd-link" d="M 678.7 156.8 L 876.3 233.6"/>
+<path class="wd-link" d="M 678.7 156.8 L 421.8 329.6"/>
+<path class="wd-link" d="M 421.8 329.6 L 965.2 272"/>
+<path class="wd-evolve" d="M 430.8 329.6 L 688.6 329.6" marker-end="url(#wd-arrow)"/>
+<circle cx="688.6" cy="329.6" r="5" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+<rect class="wd-anchor" x="691.4" y="73" width="14" height="14" rx="3"/>
+<text class="wd-label" x="708.4" y="70">Business</text>
+<circle class="wd-comp" cx="678.7" cy="156.8" r="7"/>
+<text class="wd-label" x="697.7" y="152.8">Cup of Tea</text>
+<circle class="wd-comp" cx="421.8" cy="329.6" r="7"/>
+<path d="M 432.8 319.6 L 432.8 339.6" stroke="#334155" stroke-width="3"/>
+<text class="wd-label" x="431.8" y="319.6">Kettle</text>
+<circle class="wd-comp" cx="876.3" cy="233.6" r="7"/>
+<text class="wd-label" x="886.3" y="223.6">Tea</text>
+<text class="wd-decorator" x="886.3" y="238.6">(buy)</text>
+<circle class="wd-comp" cx="965.2" cy="272" r="7"/>
+<text class="wd-label" x="975.2" y="262">Water</text>
+<rect class="wd-note-box" x="434.5" y="369" width="251.2" height="46" rx="6"/>
+<text class="wd-note" x="444.5" y="389">Standardising power allows Kettles</text>
+<text class="wd-note" x="444.5" y="405">to evolve faster</text>
+</svg>

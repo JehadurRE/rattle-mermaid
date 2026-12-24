@@ -7,8 +7,7 @@ dependencies, no browser, no Node, no JavaScript runtime.
 One small native binary reads a `.mmd` file (or stdin) and writes SVG/PNG to
 stdout (or a file). The whole renderer — parsers, layout engines, and SVG
 emitters for **twenty-seven diagram types** — is a single Rattle source file:
-[`src/main.rt`](src/main.rt). Current version: **0.7.1** (in development;
-latest published release is v0.7.0).
+[`src/main.rt`](src/main.rt). Current version: **0.7.1** (latest published release).
 
 ![Flowchart rendered by rattle-mermaid](examples/basic.svg)
 
@@ -31,8 +30,9 @@ proof errors, 36.4 s, 3.67 GiB peak RSS, 1,825,624-byte binary), and a
 21 Dec 2026 (exit 0, zero proof errors, 2,068,120-byte binary,
 167/167 tests), and a `--proved` build of v0.7.0 (25,376 lines) was
 verified by JR on 22 Dec 2026 (exit 0, zero proof errors, 2.18 MiB
-binary, 204/204 tests); default/release builds are unproved, and
-v0.7.1 has not had a `--proved` build yet.
+binary, 204/204 tests), and a `--proved` build of v0.7.1 (26,231
+lines) verified with zero proof errors (2,371,440-byte binary,
+208/208 tests); default builds are unproved.
 
 ## Gallery — every supported diagram type
 
@@ -107,11 +107,11 @@ More flowchart examples: [pipeline](examples/pipeline.svg) ·
 |  | Original mermaid-cli | rattle-mermaid |
 |---|---|---|
 | Runtime | Node.js + Puppeteer + headless Chromium | One static native binary |
-| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 2,068,120 bytes (2.07 MB) `--proved` static-pie binary, zero dynamic deps (v0.6.0, JR-verified 21 Dec 2026) |
+| Disk footprint | ~987 MB (387 MB node_modules + 127 MB Node + 473 MB Chrome, measured) | 2,371,440 bytes (2.37 MB) `--proved` static-pie binary, zero dynamic deps (v0.7.1 release build) |
 | Cold start, basic chart | 1,152.9 ms median of 8 (mermaid-cli 12.2.0, JR-verified 21 Dec 2026) | 0.38 ms median of 8 (~3,034× faster) |
-| 221-node chart | 1,892.5 ms median of 8 (JR-verified 21 Dec 2026) | 1.77 ms `--proved` cold-start median (v0.6.0, JR-verified 21 Dec 2026, ~1,060× faster) |
+| 221-node chart | 1,892.5 ms median of 8 (JR-verified 21 Dec 2026) | 1.47 ms `--proved` cold-start median (v0.7.1 release build, ~1,290× faster) |
 | Output | SVG from a browser DOM | Deterministic, byte-identical SVG, golden-test friendly |
-| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.6.0 (JR, 21 Dec 2026, exit 0, zero proof errors on 23,098 lines) |
+| Safety story | JavaScript in Chromium | 100% Rattle; `--proved` build verified memory-safe for v0.7.1 (exit 0, zero proof errors on 26,231 lines) |
 | Diagram coverage | Full Mermaid | **27 types** (see matrix) |
 | Themes | CSS injection into Chromium | Built-in `--theme default/dark/forest/neutral/github-light/github-dark`, `--transparent`, `%%{init}%%` theme/themeVariables/curve/look |
 | Markdown batch | Boots Chromium per diagram | `--markdown file.md --out-dir out` renders every fence in one pass (4 diagrams in 0.82 ms, JR-verified) |
@@ -137,15 +137,16 @@ curl -fsSL https://raw.githubusercontent.com/JehadurRE/rattle-mermaid/main/insta
 
 Downloads the latest release binary, verifies its SHA-256 against
 `SHA256SUMS.txt`, and installs to `~/.local/bin/rattle-mermaid`
-(`INSTALL_DIR` and `RATTLE_MERMAID_VERSION=v0.6.0` override).
+(`INSTALL_DIR` and `RATTLE_MERMAID_VERSION=v0.7.1` override).
 
 ### Download a prebuilt binary
 
 Grab the static x86-64 Linux binary from
 [GitHub Releases](https://github.com/JehadurRE/rattle-mermaid/releases)
-(v0.6.0 is the latest published release: 23 diagram types, mmdc CLI
+(v0.7.1 is the latest published release: 27 diagram types, mmdc CLI
 flags, themes, --check and --markdown batch, GitHub Action, native
-PNG export and --watch),
+PNG export with real Noto Sans Bengali conjunct ligatures, and
+--watch),
 verify it against `SHA256SUMS.txt`, then:
 
 ```bash
@@ -204,7 +205,7 @@ rattle-mermaid -i diagram.mmd -o diagram.png --watch
   release tags by `.github/workflows/docker.yml`, packaging the
   released proved binary in a `FROM scratch` image):
   `docker run --rm -i ghcr.io/jehadurre/rattle-mermaid < diagram.mmd > diagram.svg`
-  (tags: `latest` and the release version, e.g. `:v0.6.0`).
+  (tags: `latest` and the release version, e.g. `:v0.7.1`).
   Or build locally: `docker build -t rattle-mermaid .` with the static
   binary saved as `./rattle-mermaid`.
 
@@ -264,20 +265,20 @@ The composite action downloads a pinned release binary and verifies it
 against `SHA256SUMS.txt` before running:
 
 ```yaml
-- uses: JehadurRE/rattle-mermaid@v0.6.0
+- uses: JehadurRE/rattle-mermaid@v0.7.1
   with:
     input: docs/diagram.mmd
     output: docs/diagram.svg
     theme: github-dark
 # or validate every fence in a Markdown file:
-- uses: JehadurRE/rattle-mermaid@v0.6.0
+- uses: JehadurRE/rattle-mermaid@v0.7.1
   with:
     input: README.md
     markdown: "true"
     check: "true"
 ```
 
-Inputs: `version` (pinned release, default `v0.6.0`), `input`, `output`,
+Inputs: `version` (pinned release, default `v0.7.1`), `input`, `output`,
 `theme`, `background`, `check`, `markdown`, `out-dir`, `args`.
 
 ## Compatibility matrix
@@ -366,10 +367,10 @@ median 1.52–1.64 ms (60 runs). Adaptive Sugiyama sweeps (barycenter
 cut adjacent-layer crossings on the dense fixture
 (`tests/dense.mmd`, 45 nodes) from 245 (v0.6.0) to 215.
 
-v0.7.1 in development (26,226 lines): real Noto Sans Bengali
-conjunct ligature outlines in PNG (see below); default-build binary
-2,808,392 bytes (+90,248 vs v0.7.0's 2,718,144, same build flags).
-JR's `--proved` numbers for v0.7.1 will replace these at release time.
+v0.7.1 (latest release, `--proved` build): 26,231 lines, real Noto
+Sans Bengali conjunct ligature outlines in PNG (see below),
+2,371,440-byte (2.26 MiB) static-pie binary, 208/208 tests,
+`benchmarks/big221.mmd` cold-start median 1.47 ms (60 runs).
 
 ```bash
 time (for i in $(seq 1 100); do ./build/rattle-mermaid examples/basic.mmd > /dev/null; done)
@@ -463,9 +464,9 @@ AGENTS.md                    notes for coding agents
 - Default/release builds are unproved; `--proved` builds of v0.3.0
   (JR, 20 Dec 2026), v0.5.0 (21 Dec 2026), v0.6.0 (21 Dec 2026,
   23,098 lines, 2,068,120-byte binary, 167/167 tests) and v0.7.0
-  (22 Dec 2026, 25,376 lines, 2.18 MiB binary, 204/204 tests) all
-  exited 0 with zero proof errors. v0.7.1 has not had a `--proved`
-  build yet.
+  (22 Dec 2026, 25,376 lines, 2.18 MiB binary, 204/204 tests) and
+  v0.7.1 (26,231 lines, 2,371,440-byte binary, 208/208 tests) all
+  exited 0 with zero proof errors.
 
 ## License
 
